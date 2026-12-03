@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import org.kde.kirigami as Kirigami
 import org.kde.kwindowsystem as KWindowSystem
+import org.kde.kquickcontrols as KQuickControls
 
 Kirigami.ApplicationWindow {
     id: window
@@ -629,28 +630,32 @@ Kirigami.ApplicationWindow {
                             window.dirty = true;
                         }
                     }
+                    // KDE's shortcut recorder, as in System Settings. Conflicts with global
+                    // shortcuts are expected here (a pad key may send one on purpose).
+                    KQuickControls.KeySequenceItem {
+                        id: capture
+                        Layout.fillWidth: true
+                        visible: kind === "shortcut"
+                        keySequence: kind === "shortcut" ? window.value : ""
+                        modifierlessAllowed: true
+                        multiKeyShortcutsAllowed: false
+                        showCancelButton: true
+                        checkForConflictsAgainst: KQuickControls.ShortcutType.None
+                        onKeySequenceModified: {
+                            var result = editor.fromSequence(keySequence);
+                            if (!result) { keySequence = Qt.binding(function() { return kind === "shortcut" ? window.value : ""; }); return; }
+                            shortcut.text = result;
+                            window.value = result;
+                            window.dirty = true;
+                            keySequence = Qt.binding(function() { return kind === "shortcut" ? window.value : ""; });
+                        }
+                    }
                     QQC2.TextField {
                         id: shortcut
                         Layout.fillWidth: true
                         visible: kind === "shortcut"
-                        placeholderText: qsTr("Type Ctrl+C, or capture below")
+                        placeholderText: qsTr("Or type it, e.g. Shift+7 or Ctrl+Alt+F12")
                         onTextEdited: { window.value = text; window.dirty = true; }
-                    }
-                    QQC2.Button {
-                        id: capture
-                        property bool listening: false
-                        visible: kind === "shortcut"
-                        text: listening ? qsTr("Press a shortcut…") : qsTr("Capture shortcut")
-                        onClicked: { listening = true; forceActiveFocus(); }
-                        Keys.onPressed: function(event) {
-                            if (!listening) return;
-                            event.accepted = true;
-                            if ([Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr].indexOf(event.key) >= 0) return;
-                            var result = editor.capture(event.key, event.modifiers);
-                            if (result) { shortcut.text = result; window.value = result; window.dirty = true; }
-                            listening = false;
-                        }
-                        onActiveFocusChanged: if (!activeFocus) listening = false
                     }
                     QQC2.ComboBox {
                         Layout.fillWidth: true

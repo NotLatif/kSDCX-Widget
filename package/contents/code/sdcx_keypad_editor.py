@@ -97,6 +97,7 @@ class Editor(QObject):
         self._polling = False
         self._error = ""
         self._message = ""
+        self.next_sequence = None   # set by main() from --next-shortcut
         self.thread = QThread()
         self.worker = SocketWorker()
         self.worker.moveToThread(self.thread)
@@ -235,6 +236,21 @@ class Editor(QObject):
     def capture(self, key, modifiers):
         # QKeySequence gives a portable Qt name; the service maps it to USB HID.
         sequence = QKeySequence(key | modifiers).toString(QKeySequence.PortableText)
+        try:
+            return service.binding_label(service.shortcut_binding(sequence))
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+            return ""
+
+    @Slot('QVariant', result=str)
+    def fromSequence(self, sequence):
+        """Label for a sequence recorded by KDE's KeySequenceItem ('' if unusable)."""
+        if hasattr(sequence, "toString") and not isinstance(sequence, str):
+            sequence = sequence.toString(QKeySequence.PortableText)
+        sequence = str(sequence or "").split(",")[0].strip()
+        if not sequence:
+            return ""
         try:
             return service.binding_label(service.shortcut_binding(sequence))
         except ValueError as error:

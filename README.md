@@ -224,7 +224,7 @@ counterclockwise/press/clockwise; dial 2 uses 22/20/21. Slots 13–16 and 23 are
 reserved by the vendor layout and are preserved by editing other keys.
 
 Shortcuts accept an unshifted USB HID key name plus modifiers, e.g. `Ctrl+C`,
-`Alt+Tab`, `Shift+1`, `RightCtrl+F1`. The editor can capture a simultaneous shortcut.
+`Alt+Tab`, `Shift+1`, `RightCtrl+F1`. The editor records shortcuts with the same KDE button as System Settings (no conflict check: a pad key may send a global shortcut on purpose). Combinations that type a shifted symbol, like Shift+7, must be typed in the field below it.
 Keyboard layouts determine the character produced by each HID key. Multi-step
 sequences and macro creation are not supported.
 
