@@ -12,6 +12,15 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
 - **Profile cycle limit:** untick profiles to take them out of the cycle. If the
   keypad's profile key lands on an unticked profile, the service skips past it
   within about 0.3 s. Next/Previous and scrolling skip them too.
+- **Window-aware apps:** add any window (Add current window / Detect…) as an app
+  rule with its own keymap and lighting. While it has focus, its keymap is loaded
+  into one profile (the **app slot**, default 6) and the panel badge shows the app's
+  icon instead of the number. With no match the pad returns to the profile you last
+  picked. Rules match the window's app id, optionally a title pattern and a program
+  running inside it (e.g. `claude` in a terminal). Unlimited apps.
+- **Write counter:** how many keymap, lighting, key-colour and profile writes the
+  service has sent to the pad (bottom of the popup). Writes made by the web
+  configurator or the pad itself aren't counted.
 - **Web configurator:** start and stop the local vendor configurator
   (`sdcx-offline/`, link in this folder) and open it in Chrome. While it runs, the
   service releases the keypad so only the browser talks to it.
@@ -19,7 +28,8 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
 Python 3 standard library only. The firmware is not modified. The service uses the
 same configuration commands as the vendor configurator (read config, lighting and
 key colours; set lighting, key colours and active profile), never update or reset
-commands.
+commands. The only write beyond lighting is the active profile's keymap, and only
+for app rules.
 
 ## Install
 
@@ -46,6 +56,28 @@ removes everything except your saved lighting.
    configurator, then click **Stop**. Lighting you changed there is saved to the
    active profile, if "Save lighting changed on the keypad or in the web configurator" is on.
 
+### Apps
+
+1. Design the app's keys on any profile in the web configurator (or reuse one).
+2. With that profile active, focus the app's window, open the widget and click
+   **Add <app>** (or **Detect…**, then click the window). The rule starts with the
+   active profile's keymap and lighting.
+3. Optional: in the rule's editor, narrow it with **Title contains** (a regular
+   expression) or **Running program** (suggestions come from the processes seen in
+   that window, so a terminal running `claude` can get its own rule). The first
+   matching rule from the top wins.
+4. Lighting edits made while an app is active are saved to that app.
+
+To change an app's keys later: edit a profile in the configurator, switch to it,
+and click **Copy from profile N** in the rule's editor. Picking a profile yourself
+pauses app rules until another window gets focus.
+
+The app slot profile leaves the cycle while rules exist, and its own keymap is
+overwritten. The keymap it had before the first app was loaded is backed up;
+**Restore its keymap** writes it back. Switching between apps writes the keymap
+only when it differs, and only after the window kept focus for 0.7 s
+(`sdcx-keypad option appDebounceMs`).
+
 The `sdcx-keypad` command does everything the widget does. Useful for KDE custom
 shortcuts (System Settings → Shortcuts → Add Command):
 
@@ -55,6 +87,9 @@ sdcx-keypad allow 1,2,3     # or: allow all
 sdcx-keypad light --mode 1 --brightness 3 --color '#00aaff'
 sdcx-keypad keys --all '#ff8800'          # or: --key 5 --color '#00ff00'
 sdcx-keypad capture         # save the pad's current lighting to the active profile
+sdcx-keypad app set --id ID --process claude   # app add/set/delete/up/down/keymap
+sdcx-keypad light --app ID --mode 2            # lighting for an app rule
+sdcx-keypad reset-writes    # or: slot-restore
 sdcx-keypad web start --chrome            # web stop
 sdcx-keypad --json          # status as JSON
 ```
@@ -97,6 +132,12 @@ permission per origin, so it asks for the pad once for each new port.
   be over (0.6 s + 0.55 s per blink). If key 1 still
   ends up dark, lengthen the timing with
   `sdcx-keypad option indicatorPerBlink 0.65` (or `indicatorBase`).
+- Every app switch that changes keys writes 92 bytes of keymap to the pad. It's
+  unknown whether that wears flash; the write counter shows how many happened. To
+  keep writes down, give apps that share keys the same keymap (no write between
+  them).
+- A key pressed in the 0.7 s after focusing a window (plus about 70 ms) still uses
+  the previous keymap.
 - Lighting values are the vendor's: brightness and speed 0–4. Effects are Off,
   Static, Breath, Trigger (keys light when pressed), Spectrum and User light (key
   colours).
@@ -123,3 +164,9 @@ Requests are 64-byte output reports `06 <cmd> ...`; replies are `AA <cmd> <len> 
 | `13` | `06 13 3A 00 00` | bytes 8–43: RGB for keys 0–11 |
 | `14` | `06 14 24 00 00 00 00 00 <36 bytes>` | set key colours (bulk write verified). Stored at once, but the LEDs only redraw after a `0B` lighting write, so the service always sends one after changing colours |
 | `FB` | `06 FB <profile>` | set active profile |
+| `08` | `06 08 3A <off LE> 00 <layer>` | reply `AA 07`, bytes 8–63: keymap chunk (offsets 0 and 56; 92 bytes = 23 slots × type, code1–3) |
+| `09` | `06 09 3B 00 00 00 <layer> 00 <56>`, then `06 09 <n+3> 38 00 00 <layer> 00 <n>` | write keymap; reply `AA 09` |
+
+Keymaps belong to the **active** profile. Byte 5 of `08`/`09` is a layer, not a
+profile: layer 0 is the active profile's keymap, and layers 1–5 all address one
+shared extra layer this pad doesn't use. The service only touches layer 0.

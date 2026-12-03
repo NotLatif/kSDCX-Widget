@@ -9,6 +9,7 @@ Item {
     property string accent: ""
     property bool dim: false
     property bool paused: false
+    property string iconSource: ""      // app icon replaces the number while an app rule is active
 
     Rectangle {
         anchors.fill: parent
@@ -19,7 +20,16 @@ Item {
         border.color: badge.dim ? Kirigami.Theme.disabledTextColor
             : (badge.accent !== "" ? badge.accent : Kirigami.Theme.highlightColor)
     }
+    Kirigami.Icon {
+        visible: badge.iconSource !== ""
+        source: badge.iconSource
+        anchors.centerIn: parent
+        width: Math.round(badge.width * 0.66)
+        height: width
+        fallback: "application-x-executable"
+    }
     Text {
+        visible: badge.iconSource === ""
         anchors.centerIn: parent
         text: badge.text
         color: badge.dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor

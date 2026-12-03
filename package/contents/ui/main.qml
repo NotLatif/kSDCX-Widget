@@ -4,6 +4,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as Plasma5Support
 import org.kde.kirigami as Kirigami
+import org.kde.taskmanager as TaskManager
 
 PlasmoidItem {
     id: root
@@ -17,7 +18,53 @@ PlasmoidItem {
     readonly property bool paused: serviceUp && !!info.paused
     readonly property bool webRunning: serviceUp && !!info.web && !!info.web.running
     readonly property var active: connected ? info.profiles[info.profile] : null
+    readonly property var activeApp: serviceUp && info.activeApp && info.apps
+        ? info.apps.find(function(a) { return a.id === info.activeApp; }) || null : null
+    // What lighting edits apply to: the active app rule, else the active profile.
+    readonly property var context: activeApp || active
     readonly property string profileText: connected ? String(info.profile + 1) : "–"
+
+    // ---- focused window (window-aware switching)
+    property var lastWindow: null        // last focused window that is not Plasma itself
+    property bool detecting: false
+    property string sentKey: ""
+    property double sentAt: 0
+    function windowAt(index) {
+        if (!index || !index.valid) return null;
+        var appId = tasks.data(index, TaskManager.AbstractTasksModel.AppId) || "";
+        if (!appId || appId === "org.kde.plasmashell") return null;
+        return {
+            appId: appId,
+            name: tasks.data(index, TaskManager.AbstractTasksModel.AppName) || appId,
+            title: tasks.data(index, Qt.DisplayRole) || "",
+            pid: tasks.data(index, TaskManager.AbstractTasksModel.AppPid) || 0,
+            launcher: String(tasks.data(index, TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon) || "")
+        };
+    }
+    function titleMatters(win) {
+        if (!serviceUp || !info.apps) return false;
+        return info.apps.some(function(a) { return a.enabled && a.title && a.appId.toLowerCase() === win.appId.toLowerCase(); });
+    }
+    function trackWindow() {
+        var win = windowAt(tasks.activeTask);
+        if (!win) return;                   // desktop, panel or this popup: keep the last window
+        if (detecting) {
+            detecting = false;
+            run("app add --window " + shellQuote(JSON.stringify(win)));
+        }
+        var key = win.appId + "|" + win.pid;
+        var titleOnly = key === sentKey && (!lastWindow || lastWindow.title !== win.title);
+        lastWindow = win;
+        if (key === sentKey && !(titleOnly && titleMatters(win) && Date.now() - sentAt > 1000)) return;
+        sendContext(win);
+    }
+    function sendContext(win) {
+        sentKey = win.appId + "|" + win.pid;
+        sentAt = Date.now();
+        run("context " + shellQuote(JSON.stringify(win)));
+    }
+    function addWindow(win) { if (win) run("app add --window " + shellQuote(JSON.stringify(win))); }
+    function appArgs(app) { return " --id " + shellQuote(app.id); }
 
     function shellQuote(value) { return "'" + String(value).replace(/'/g, "'\\''") + "'"; }
     function codePath() {
@@ -52,14 +99,19 @@ PlasmoidItem {
         if (!list.length) { actionError = i18n("At least one profile must stay in the cycle."); return; }
         setAllowed(list.length === info.profiles.length ? [] : list);
     }
-    function setLight(index, field, value) {
+    // Lighting edits go to the active app rule when one is loaded, else the profile.
+    function targetArg() {
+        if (activeApp) return " --app " + shellQuote(activeApp.id);
+        return connected ? profileArg(info.profile) : "";
+    }
+    function setLight(field, value) {
         var arg = field === "mono" ? (value ? 1 : 0) : value;
-        run("light" + profileArg(index) + " --" + field + " " + shellQuote(arg));
+        run("light" + targetArg() + " --" + field + " " + shellQuote(arg));
     }
-    function setKey(index, key, color) {
-        run("keys" + profileArg(index) + " --key " + (key + 1) + " --color " + shellQuote(color));
+    function setKey(key, color) {
+        run("keys" + targetArg() + " --key " + (key + 1) + " --color " + shellQuote(color));
     }
-    function setAllKeys(index, color) { run("keys" + profileArg(index) + " --all " + shellQuote(color)); }
+    function setAllKeys(color) { run("keys" + targetArg() + " --all " + shellQuote(color)); }
     function setOption(name, value) { run("option " + name + " " + shellQuote(value)); }
     function startWeb() { run("web start" + (Plasmoid.configuration.openChrome ? " --chrome" : "")); }
     function stopWeb() { run("web stop"); }
@@ -82,14 +134,16 @@ PlasmoidItem {
         if (info.pauseReason === "web") return i18n("Paused: web configurator open");
         if (info.pauseReason === "manual") return i18n("Paused");
         if (!connected) return info.error || i18n("Keypad not connected");
+        if (activeApp) return i18n("%1 · app slot, profile %2", activeApp.name, info.profile + 1);
         return i18n("Profile %1 of %2", info.profile + 1, info.count);
     }
 
     Plasmoid.title: i18n("Keypad Profiles")
     Plasmoid.icon: "input-keyboard"
-    toolTipMainText: connected ? i18n("Keypad · profile %1", info.profile + 1) : i18n("Keypad")
-    toolTipSubText: statusLine() + (connected && active && active.light
-        ? "\n" + i18n("Lighting: %1", active.light.modeName) : "")
+    toolTipMainText: activeApp ? i18n("Keypad · %1", activeApp.name)
+        : connected ? i18n("Keypad · profile %1", info.profile + 1) : i18n("Keypad")
+    toolTipSubText: statusLine() + (connected && context && context.light
+        ? "\n" + i18n("Lighting: %1", context.light.modeName) : "")
         + (connected ? "\n" + i18n("Scroll or middle-click to change profile") : "")
     preferredRepresentation: Plasmoid.formFactor === PlasmaCore.Types.Planar ? fullRepresentation : compactRepresentation
 
@@ -130,10 +184,27 @@ PlasmoidItem {
                 if (result.version !== 1) throw new Error("schema");
                 root.info = result;
                 if (result.requestError) root.actionError = result.requestError;
+                // The service forgets the window when it restarts: tell it again.
+                var w = result.window;
+                if (result.service && root.lastWindow && (!w || w.appId !== root.lastWindow.appId
+                        || Number(w.pid) !== Number(root.lastWindow.pid)) && Date.now() - root.sentAt > 3000)
+                    root.sendContext(root.lastWindow);
             } catch (error) {
                 if (!isStatus) root.actionError = (data.stderr || "").trim().split("\n").pop() || i18n("Command failed");
                 else root.info = { version: 1, service: false, error: i18n("Cannot run the keypad helper (python3).") };
             }
+        }
+    }
+    TaskManager.TasksModel {
+        id: tasks
+        filterByVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        onActiveTaskChanged: root.trackWindow()
+        onDataChanged: function(topLeft, bottomRight, roles) {
+            var row = tasks.activeTask.row;
+            if (tasks.activeTask.valid && row >= topLeft.row && row <= bottomRight.row) root.trackWindow();
         }
     }
     Timer {
@@ -147,6 +218,7 @@ PlasmoidItem {
         function onPortChanged() { root.pushSettings(); }
         function onSiteDirChanged() { root.pushSettings(); }
         function onChromeCommandChanged() { root.pushSettings(); }
+        function onAppDebounceMsChanged() { root.pushSettings(); }
         function onNextShortcutChanged() { root.run("shortcut next " + root.shellQuote(Plasmoid.configuration.nextShortcut)); }
         function onPrevShortcutChanged() { root.run("shortcut prev " + root.shellQuote(Plasmoid.configuration.prevShortcut)); }
     }
@@ -159,6 +231,7 @@ PlasmoidItem {
             Plasmoid.configuration.rotateKeys = false;
         }
         refresh();
+        trackWindow();
     }
 
     compactRepresentation: Item {
@@ -175,7 +248,8 @@ PlasmoidItem {
             width: Math.min(parent.width, parent.height) - 2
             height: width
             text: root.profileText
-            accent: root.active && root.active.light && root.active.light.mode !== 0 ? root.active.light.color : ""
+            iconSource: root.activeApp ? root.activeApp.icon : ""
+            accent: root.context && root.context.light && root.context.light.mode !== 0 ? root.context.light.color : ""
             dim: !root.connected
             paused: root.paused
         }
