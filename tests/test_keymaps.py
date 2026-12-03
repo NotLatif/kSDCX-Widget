@@ -556,5 +556,135 @@ class MultiDevice(unittest.TestCase):
 
 
 
+class AppSlotAndExport(unittest.TestCase):
+    """App slot in the cycle, window-aware entry/exit, and full export/import."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        for target, value in ((s, 'CONFIG_DIR'), ):
+            started = patch.object(target, value, self.folder.name)
+            started.start()
+            self.addCleanup(started.stop)
+        for name, value in (('holders', ''), ('find_devices', [])):
+            started = patch.object(s, name, return_value=value)
+            started.start()
+            self.addCleanup(started.stop)
+        started = patch.object(s.Daemon, 'load_config', return_value=copy.deepcopy(s.DEFAULTS))
+        started.start()
+        self.addCleanup(started.stop)
+        self.d = s.Daemon()
+        self.d.pad = Pad()
+        self.d.profile = 0
+        self.d.config['autoApply'] = False
+        self.binding = s.shortcut_binding('Ctrl+C')
+        self.app = {'id': 'zen', 'name': 'Zen', 'appId': 'zen', 'keymap': self.binding * 23}
+        self.default = {'id': 'def', 'name': 'Default', 'default': True, 'keymap': [0x13, 1, 0, 0] * 23}
+        self.d.config['apps'] = [self.app]
+
+    def test_slot_is_ticked_and_in_cycle_while_window_aware(self):
+        profiles = self.d.status()['profiles']
+        self.assertTrue(profiles[5]['allowed'] and profiles[5]['slot'] and profiles[5]['slotReserved'])
+        self.d.config['appsEnabled'] = False
+        profiles = self.d.status()['profiles']
+        self.assertFalse(profiles[5]['slot'])
+        self.assertTrue(profiles[5]['slotReserved'])
+
+    def test_stepping_onto_slot_loads_matching_app(self):
+        self.d.window, self.d.window_key = {'appId': 'zen'}, ('zen', 0)
+        self.d.profile = self.d.pad.profile = 4
+        self.d.handle({'op': 'step', 'delta': 1})
+        self.assertEqual(self.d.profile, 5)
+        self.assertIs(self.d.app, self.app)
+        self.assertEqual(self.d.pad.maps[5], self.app['keymap'])
+        self.assertIsNone(self.d.suspended_key)
+
+    def test_stepping_skips_slot_when_nothing_matches(self):
+        self.d.window, self.d.window_key = {'appId': 'other'}, ('other', 0)
+        self.d.profile = self.d.pad.profile = 4
+        self.d.handle({'op': 'step', 'delta': 1})
+        self.assertEqual(self.d.profile, 0)
+        self.assertIsNone(self.d.app)
+
+    def test_pad_key_onto_slot_resumes_window_aware(self):
+        self.d.window, self.d.window_key = {'appId': 'zen'}, ('zen', 0)
+        self.d.suspended_key = ('zen', 0)          # the user had picked a profile by hand
+        self.d.pad.profile = 5
+        self.d.on_profile(5, 4)
+        self.assertIs(self.d.app, self.app)
+        self.assertIsNone(self.d.suspended_key)
+
+    def test_only_slot_needs_default(self):
+        with self.assertRaises(ValueError):
+            self.d.handle({'op': 'set_allowed', 'profiles': [5]})
+        self.d.config['apps'].append(self.default)
+        self.d.handle({'op': 'set_allowed', 'profiles': [5]})
+        self.assertEqual(self.d.allowed(), [5])
+        self.assertEqual(self.d.profile, 5)        # profile 1 left the cycle: Default loaded
+        self.assertIs(self.d.app, self.default)
+        self.d.handle({'op': 'step', 'delta': 1})
+        self.assertEqual(self.d.profile, 5)
+
+    def test_picking_profile_from_widget_leaves_window_aware(self):
+        self.d.config['apps'].append(self.default)
+        self.d.handle({'op': 'apps_enter'})
+        self.assertIs(self.d.app, self.default)
+        self.d.handle({'op': 'set_profile', 'profile': 2, 'leaveApps': True})
+        self.assertFalse(self.d.config['appsEnabled'])
+        self.assertIsNone(self.d.app)
+        self.assertEqual(self.d.profile, 2)
+        self.d.handle({'op': 'apps_enter'})
+        self.assertTrue(self.d.config['appsEnabled'])
+        self.assertIs(self.d.app, self.default)
+        self.assertEqual(self.d.profile, 5)
+
+    def test_icon_can_be_set_and_reset(self):
+        self.d.handle({'op': 'app_update', 'id': 'zen', 'fields': {'icon': '/tmp/my.png'}})
+        self.assertEqual(self.app['icon'], '/tmp/my.png')
+        with patch.object(s, 'desktop_icon', return_value='zen-browser'):
+            self.d.handle({'op': 'app_update', 'id': 'zen', 'fields': {'icon': ''}})
+        self.assertEqual(self.app['icon'], 'zen-browser')
+
+    def test_export_reads_unread_profiles_and_roundtrips(self):
+        self.d.config['keymaps'] = {'0': list(self.d.pad.maps[0])}
+        self.d.pad.maps[3] = self.binding * 23
+        document = s.read_archive(s.write_archive(self.d.handle({'op': 'export_all'})['export']))
+        self.assertEqual(sorted(document['config']['keymaps'], key=int), [str(p) for p in range(6)])
+        self.assertEqual(document['config']['keymaps']['3'], self.binding * 23)
+        self.assertEqual(document['config']['apps'][0]['id'], 'zen')
+        self.assertNotIn('writes', document['config'])
+        self.assertEqual(self.d.profile, 0)        # back where it started
+        self.assertEqual(self.d.pad.profile, 0)
+
+    def test_import_replaces_everything_writes_pad_and_keeps_previous_in_temp(self):
+        document = self.d.handle({'op': 'export_all'})['export']
+        document['config']['apps'] = [dict(self.default)]
+        document['config']['keymaps']['2'] = self.binding * 23
+        document['config']['allowed'] = [0, 2]
+        self.d.config['writes']['keymap'] = 7
+        self.d.handle({'op': 'import_all', 'export': s.read_archive(s.write_archive(document))})
+        self.assertEqual([r['id'] for r in self.d.config['apps']], ['def'])
+        self.assertEqual(self.d.pad.maps[2], self.binding * 23)
+        self.assertEqual(self.d.config['allowed'], [0, 2])
+        self.assertGreaterEqual(self.d.config['writes']['keymap'], 7)
+        previous = Path(self.folder.name, 'devices', self.d.device.id, 'temp', 'before-import.tar.gz')
+        self.assertEqual(s.read_archive(previous.read_bytes())['config']['apps'][0]['id'], 'zen')
+        self.assertIs(self.d.app, self.d.config['apps'][0])   # window-aware on, Default loaded
+
+    def test_import_rejects_other_devices_and_offline_keymaps(self):
+        document = self.d.handle({'op': 'export_all'})['export']
+        with self.assertRaises(ValueError):
+            self.d.import_all(dict(document, device='36ae_0001'))
+        self.d.pad = None
+        with self.assertRaises(s.DeviceError):
+            self.d.import_all(document)
+        self.assertEqual(self.d.config['apps'], [self.app])
+        self.assertFalse(Path(self.folder.name, 'devices', self.d.device.id, 'temp').exists())
+
+    def test_archive_reader_rejects_other_files(self):
+        with self.assertRaises(ValueError):
+            s.read_archive(b'not an archive')
+
+
 if __name__ == '__main__':
     unittest.main()

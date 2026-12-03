@@ -19,7 +19,6 @@ ColumnLayout {
     Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 44, content.implicitHeight + header.implicitHeight + Kirigami.Units.gridUnit * 3)
     spacing: Kirigami.Units.smallSpacing
 
-    readonly property var defaultApp: info && info.appsEnabled && info.apps ? info.apps.find(function(a) { return a.default && a.enabled; }) : null
 
     RowLayout {
         id: header
@@ -122,14 +121,13 @@ ColumnLayout {
             // ---------------------------------------------------------------- profiles
             Kirigami.Heading {
                 Layout.leftMargin: Kirigami.Units.largeSpacing
-                text: full.defaultApp ? i18n("Default") : i18n("Profiles"); level: 4
+                text: i18n("Profiles"); level: 4
             }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 enabled: full.ready
-                visible: !full.defaultApp
                 QQC2.ToolButton {
                     icon.name: "go-previous"
                     text: i18n("Previous profile")
@@ -149,16 +147,18 @@ ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+                            readonly property bool appSlot: !!modelData.slotReserved && full.applet.hasApps
                             text: String(modelData.index + 1)
-                            icon.name: modelData.slot ? "window" : ""
+                            icon.name: appSlot ? "window" : ""
                             checkable: true
                             checked: full.profileIndex === modelData.index
                             highlighted: checked
-                            enabled: modelData.allowed
+                            enabled: appSlot || modelData.allowed
                             font.bold: checked
-                            onClicked: { checked = Qt.binding(function() { return full.profileIndex === modelData.index; }); full.applet.setProfile(modelData.index); }
-                            QQC2.ToolTip.text: modelData.slot ? i18n("Profile %1 · app slot: app keymaps are loaded here", modelData.index + 1)
-                                : modelData.hasLight ? i18n("Profile %1 · %2", modelData.index + 1, modelData.light.modeName) : i18n("Profile %1 · no saved lighting", modelData.index + 1)
+                            onClicked: { checked = Qt.binding(function() { return full.profileIndex === modelData.index; }); full.applet.pickProfile(modelData); }
+                            QQC2.ToolTip.text: appSlot ? i18n("Profile %1 · app slot: click to turn window-aware on and load the matching app", modelData.index + 1)
+                                : (full.info.appsEnabled && full.applet.hasApps ? i18n("Profile %1 (turns window-aware off)", modelData.index + 1) : i18n("Profile %1", modelData.index + 1))
+                                  + (modelData.hasLight ? " · " + modelData.light.modeName : "")
                             QQC2.ToolTip.visible: hovered
                         }
                     }
@@ -170,7 +170,8 @@ ColumnLayout {
                             checked: modelData.allowed
                             enabled: !modelData.slot
                             onToggled: full.applet.toggleAllowed(modelData.index, checked)
-                            QQC2.ToolTip.text: i18n("Include profile %1 when switching profiles (keypad key, scroll, Next/Previous)", modelData.index + 1)
+                            QQC2.ToolTip.text: modelData.slot ? i18n("App slot: in the cycle while window-aware is on")
+                                : i18n("Include profile %1 when switching profiles (keypad key, scroll, Next/Previous)", modelData.index + 1)
                             QQC2.ToolTip.visible: hovered
                             Accessible.name: i18n("Profile %1 in cycle", modelData.index + 1)
                         }
@@ -189,8 +190,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                visible: !full.defaultApp
-                text: i18n("Ticked profiles form the cycle. If the keypad's profile key lands on an unticked profile, it is skipped immediately.")
+                text: full.applet.hasApps
+                    ? i18n("Ticked profiles form the cycle. Picking a profile here turns window-aware off; the app slot (window icon) turns it back on.")
+                    : i18n("Ticked profiles form the cycle. If the keypad's profile key lands on an unticked profile, it is skipped immediately.")
                 wrapMode: Text.WordWrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
@@ -198,13 +200,26 @@ ColumnLayout {
 
             Kirigami.Separator { Layout.fillWidth: true }
 
-            QQC2.Button {
+            RowLayout {
+                Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
-                visible: !!full.defaultApp
-                text: full.defaultApp ? full.defaultApp.name : ""
-                highlighted: !!full.defaultApp && full.info.activeApp === full.defaultApp.id
-                enabled: full.ready
-                onClicked: full.applet.run("default")
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                visible: full.applet.hasApps
+                QQC2.Switch {
+                    text: i18n("Window-aware")
+                    checked: !!full.info && !!full.info.appsEnabled
+                    enabled: full.ready
+                    onToggled: { full.applet.setWindowAware(checked); checked = Qt.binding(function() { return !!full.info && !!full.info.appsEnabled; }); }
+                    QQC2.ToolTip.text: i18n("Load each app's keymap and lighting into the app slot while its window has focus")
+                    QQC2.ToolTip.visible: hovered
+                }
+                Item { Layout.fillWidth: true }
+                QQC2.Label {
+                    visible: !!full.info && !!full.info.appsEnabled && !!full.info.rulesPaused
+                    text: i18n("paused for this window")
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.7
+                }
             }
             RowLayout {
                 Layout.fillWidth: true

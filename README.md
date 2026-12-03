@@ -23,9 +23,13 @@ configurator. It adds profile management, lighting and a native key editor:
   edits. Writes made by other programs or the pad itself aren't counted.
 - **Native key editor:** click **Edit keys…** or open **Keypad Editor** from the app
   menu. Edit keys, shortcuts, media controls, mouse buttons/wheel, system actions
-  and profile-switch bindings for profiles and app rules. Copy whole keymaps and
-  export/import JSON backups. Existing macro references and unknown bindings are
-  preserved; macro editing is deferred.
+  and profile-switch bindings for profiles and app rules. Copy whole keymaps, give
+  app rules your own icons, and back up or restore everything from **File → Export
+  All / Import**. Existing macro references and unknown bindings are preserved;
+  macro editing is deferred.
+- **Window-aware in the widget:** a **Window-aware** switch, and profile buttons
+  that turn it off when you pick a profile. The app slot's button (window icon)
+  turns it back on.
 
 > **Use at your own risk.** This is an unofficial hobby project, not affiliated
 > with or endorsed by SDCX, Koolertron or any device maker. It talks to your
@@ -104,8 +108,9 @@ and unapplied edits.
 
 1. Click **Open editor…**, select a profile and use **Switch to lighting** to set
    its effect and key colours. **Save keypad’s current lighting** copies what the
-   pad currently shows to the selected target. **Copy here** copies the current
-   mode’s bindings or lighting from another target.
+   pad currently shows to the selected target. **Read and Copy here** copies the
+   current mode’s bindings or lighting from another target; the target is read
+   before writing and checked afterwards.
 2. Untick the profiles you don't want in the cycle.
 3. Switch to key bindings. Select a profile, a key or a dial target, choose a binding,
    then **Apply**. **Revert** restores the selected key's saved binding. Selecting
@@ -136,9 +141,14 @@ and unapplied edits.
 
 To change an app's keys later, click **Edit…** beside its rule in the editor. An inactive app's edit only updates its stored keymap, even when the pad
 is disconnected. If it is loaded in the app slot, an edit writes just that key
-and verifies it. **Copy here** copies any cached profile or app's whole keymap to
-the selected target. Picking a profile yourself pauses app rules until another
-window gets focus.
+and verifies it. **Read and Copy here** copies any cached profile or app's whole
+keymap to the selected target. Picking a profile with the pad's key, scrolling or
+Next/Previous pauses app rules until another window gets focus. Picking a profile
+button in the widget turns window-aware off until you turn it on again (the switch,
+or the app slot's button).
+
+Click an app's icon, or the pencil → **Icon: Choose…**, to pick any theme icon or
+an image file with KDE's icon picker. **Reset** goes back to the app's own icon.
 
 The editor contains the rule editor for name, title pattern, process,
 enabled state, order and deletion. **Detect…** minimizes the editor and adds the
@@ -149,15 +159,17 @@ Click **Add default** in the editor to create a fallback configuration, initiall
 copied from the current bindings and lighting. It is selected whenever no enabled
 app rule matches, regardless of its position in the list. Edit its keys and
 lighting just like another app. Disable or delete it to return to physical-profile
-fallback. With Default enabled, the widget shows a **Default** button instead of
-profile buttons, plus only the active app and **Open editor…**. Default and apps
+fallback. Default and apps
 reuse the same app slot: changing between them does not switch firmware profiles
 or trigger the firmware’s profile indicator flashing. Entering the app slot from
 a physical profile still triggers that indicator once. Physical profiles remain
 accessible in the editor; selecting one manually pauses app rules for that window.
 
-The app slot profile leaves the cycle while rules exist, and its own keymap is
-overwritten. The keymap it had before the first app was loaded is backed up;
+While window-aware is on, the app slot is ticked and part of the cycle: landing
+on it (pad key, Next/Previous, scrolling) loads the app that matches the focused
+window, or Default. If nothing matches, it is skipped. With an enabled Default you
+can untick every other profile, so the pad always stays in the app slot. The app
+slot's own keymap is overwritten. The keymap it had before the first app was loaded is backed up;
 **Restore slot keymap** in the editor
 writes it back. Restore a slot before editing or replacing its own profile keys;
 this protects its backup from transient app mappings. Switching between apps writes the keymap
@@ -171,11 +183,16 @@ shortcuts (System Settings → Shortcuts → Add Command):
 sdcx-keypad devices --json  # connected and previously seen devices
 sdcx-keypad use 0816_2473   # choose a connected device
 sdcx-keypad next            # or: prev, profile 3
+sdcx-keypad profile 3 --leave-apps   # and turn window-aware off
+sdcx-keypad apps-enter      # window-aware on, load the matching app now
+sdcx-keypad export-all backup.tar.gz # everything for the active device
+sdcx-keypad import-all backup.tar.gz # replaces it (previous data → temp/)
 sdcx-keypad allow 1,2,3     # or: allow all
 sdcx-keypad light --mode 1 --brightness 3 --color '#00aaff'
 sdcx-keypad keys --all '#ff8800'          # or: --key 5 --color '#00ff00'
 sdcx-keypad capture         # save the pad's current lighting to the active profile
 sdcx-keypad app set --id ID --process claude   # app add/set/delete/up/down/keymap
+sdcx-keypad app set --id ID --icon ~/icons/game.png  # '' = the app's own icon
 sdcx-keypad light --app ID --mode 2            # lighting for an app rule
 sdcx-keypad reset-writes    # or: slot-restore
 sdcx-keypad key --profile 2 --slot 5 --shortcut Ctrl+C
@@ -211,10 +228,22 @@ Shortcuts accept an unshifted USB HID key name plus modifiers, e.g. `Ctrl+C`,
 Keyboard layouts determine the character produced by each HID key. Multi-step
 sequences and macro creation are not supported.
 
-Backups include **already read profiles**, all app rules with their keymaps and
-lighting, and original slot keymaps. Read every profile before a complete backup.
-Import validates the whole document first, writes matching profiles to the pad,
-and merges app rules by id. Backups carry the device ID; importing one for a different device is refused.
+**File → Export All** saves everything for the active device in one `.tar.gz`
+(`manifest.json`, `config.json`, `device.json`): every profile's keymap and
+lighting, all apps and Default with their keymaps, lighting and icons, the cycle
+and the app slot. Profiles that were never read are read first (the pad switches
+to each one and comes back). Write counters stay with the pad and aren't exported.
+
+**File → Import** reads such a file and, after a warning, **replaces** all of that
+device's data. Before anything changes, the current data is saved to
+`devices/vvvv_pppp/temp/before-import.tar.gz`; every import replaces that copy.
+Each profile's keymap is written to the pad and checked, so the pad must be
+connected. Exports carry the device ID; importing one for another device is refused.
+The archive is read without extracting anything to disk.
+
+Older JSON keymap backups (**File → Export Keymaps Only**, `keymap export`)
+still work: their import validates the whole document first, writes matching
+profiles to the pad, and merges app rules by id. Backups carry the device ID; importing one for a different device is refused.
 Legacy backups without an ID are accepted only for the HCY-K012. Unknown
 bindings and every slot are preserved (23 slots on the HCY-K012). If a
 write fails, earlier verified writes remain applied; import is not transactional.
@@ -275,6 +304,7 @@ macro definitions. Profile lighting and per-device options remain in that device
     device.json                       name, first/last seen, profile count
     config.json                       cycle, lighting, keymaps, apps, slot backups, write counts
     backups/                          default editor export location
+    temp/before-import.tar.gz         data replaced by the last import
 ```
 
 On the first start after upgrading, the old `config.json` is split into global

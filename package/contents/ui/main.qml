@@ -87,16 +87,29 @@ PlasmoidItem {
 
     function profileArg(index) { return " --profile " + (index + 1); }
     function setProfile(index) { run("profile " + (index + 1)); }
+    readonly property bool hasApps: serviceUp && !!info.apps && info.apps.some(function(a) { return a.enabled; })
+    // Picking a profile from the widget leaves window-aware switching; the app slot enters it.
+    function pickProfile(profile) {
+        if (profile.slotReserved && hasApps) run("apps-enter");
+        else run("profile " + (profile.index + 1) + (info.appsEnabled && hasApps ? " --leave-apps" : ""));
+    }
+    function setWindowAware(on) { if (on) run("apps-enter"); else setOption("appsEnabled", "0"); }
     function step(delta) { run(delta > 0 ? "next" : "prev"); }
     function setAllowed(list) { run("allow " + shellQuote(list.length ? list.map(function(p) { return p + 1; }).join(",") : "all")); }
     function toggleAllowed(index, on) {
-        var list = [];
+        // The app slot follows window-aware switching and is not ticked by hand.
+        var list = [], normal = 0;
         for (var i = 0; i < info.profiles.length; i++) {
+            if (info.profiles[i].slot) continue;
+            normal++;
             var inCycle = i === index ? on : info.profiles[i].allowed;
             if (inCycle) list.push(i);
         }
-        if (!list.length) { actionError = i18n("At least one profile must stay in the cycle."); return; }
-        setAllowed(list.length === info.profiles.length ? [] : list);
+        if (!list.length) {
+            if (!info.defaultActive) { actionError = i18n("At least one profile must stay in the cycle (or add an enabled Default to use only the app slot)."); return; }
+            list = [info.appSlot];
+        }
+        setAllowed(list.length === normal && normal === info.profiles.length ? [] : list);
     }
     // Lighting edits go to the active app rule when one is loaded, else the profile.
     function targetArg() {
@@ -163,6 +176,14 @@ PlasmoidItem {
             icon.name: "go-previous"
             enabled: root.connected
             onTriggered: root.step(-1)
+        },
+        PlasmaCore.Action {
+            text: i18n("Window-aware")
+            icon.name: "window"
+            checkable: true
+            checked: root.serviceUp && !!root.info.appsEnabled
+            enabled: root.connected && root.hasApps
+            onTriggered: root.setWindowAware(checked)
         },
         PlasmaCore.Action {
             text: i18n("Open editor…")

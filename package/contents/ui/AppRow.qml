@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.iconthemes as KIconThemes
 
 // One window rule: summary line, and an editor for its match conditions and keymap.
 ColumnLayout {
@@ -24,14 +25,27 @@ ColumnLayout {
         return parts.join(" · ");
     }
 
+    // KDE's icon picker: theme icons, or "Browse…" for any image file.
+    KIconThemes.IconDialog {
+        id: iconDialog
+        title: qsTr("Choose an icon for %1").arg(row.app.name)
+        user: true
+        onAccepted: if (iconName && iconName !== row.app.icon) row.set("icon", iconName)
+    }
+
     RowLayout {
         Layout.fillWidth: true
-        Kirigami.Icon {
-            source: row.app.icon || "application-x-executable"
-            fallback: "application-x-executable"
-            Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-            Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+        QQC2.ToolButton {
+            icon.name: row.app.icon && row.app.icon.indexOf("/") === 0 ? "" : (row.app.icon || "application-x-executable")
+            icon.source: row.app.icon && row.app.icon.indexOf("/") === 0 ? "file://" + row.app.icon : ""
+            icon.width: Kirigami.Units.iconSizes.medium
+            icon.height: Kirigami.Units.iconSizes.medium
+            display: QQC2.AbstractButton.IconOnly
+            text: qsTr("Change icon")
             opacity: row.app.enabled ? 1 : 0.4
+            onClicked: iconDialog.open()
+            QQC2.ToolTip.text: qsTr("Change icon…")
+            QQC2.ToolTip.visible: hovered
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -63,7 +77,7 @@ ColumnLayout {
         }
         QQC2.ToolButton {
             icon.name: row.expanded ? "collapse" : "document-edit"
-            text: qsTr("Edit")
+            text: row.expanded ? qsTr("Close rule settings") : qsTr("Rule settings: name, icon, matching")
             display: QQC2.AbstractButton.IconOnly
             onClicked: row.expanded = !row.expanded
             QQC2.ToolTip.text: text
@@ -84,6 +98,23 @@ ColumnLayout {
             Layout.fillWidth: true
             text: row.app.name
             onEditingFinished: if (text !== row.app.name) row.set("name", text)
+        }
+        QQC2.Label { text: qsTr("Icon:") }
+        RowLayout {
+            Layout.fillWidth: true
+            QQC2.Button {
+                icon.name: row.app.icon && row.app.icon.indexOf("/") === 0 ? "" : (row.app.icon || "application-x-executable")
+                icon.source: row.app.icon && row.app.icon.indexOf("/") === 0 ? "file://" + row.app.icon : ""
+                text: qsTr("Choose…")
+                onClicked: iconDialog.open()
+            }
+            QQC2.Button {
+                icon.name: "edit-undo"
+                text: qsTr("Reset")
+                onClicked: row.set("icon", "")
+                QQC2.ToolTip.text: qsTr("Use the app's own icon again")
+                QQC2.ToolTip.visible: hovered
+            }
         }
         QQC2.Label { text: qsTr("Title contains:"); visible: !row.app.default }
         QQC2.TextField {

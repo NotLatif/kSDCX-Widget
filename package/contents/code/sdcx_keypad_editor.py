@@ -13,7 +13,8 @@ import sdcx_keypad as service
 
 from PySide6.QtCore import ClassInfo, QObject, Property, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtWidgets import QApplication  # KDE's icon picker is a widgets dialog
 from PySide6.QtQml import QQmlApplicationEngine
 
 
@@ -172,6 +173,16 @@ class Editor(QObject):
         elif read_map:
             self._data = self._state.get("keymap") or []
             self.mapChanged.emit()
+        if hasattr(self, "archive_path"):
+            path = self.archive_path
+            del self.archive_path
+            document = self._state.pop("export", None)
+            if reply.get("ok") and document is not None:
+                try:
+                    path.write_bytes(service.write_archive(document))
+                    self._message = "Exported everything to %s." % path
+                except OSError as error:
+                    self._error = str(error)
         if reply.get("ok") and "backup" in self._state:
             # File dialog returns a local URL; all file I/O stays in the editor.
             if hasattr(self, "export_path"):
@@ -273,12 +284,15 @@ class Editor(QObject):
 
     @Slot(int, bool)
     def allowed(self, index, enabled):
+        # The app slot follows window-aware switching; only the other profiles are ticked here.
         chosen = [p["index"] for p in self._state.get("profiles", [])
-                  if (enabled if p["index"] == index else p["allowed"])]
+                  if not p.get("slot") and (enabled if p["index"] == index else p["allowed"])]
         if not chosen:
-            self._error = "At least one profile must stay in the cycle."
-            self.changed.emit()
-            return
+            if not self._state.get("defaultActive"):
+                self._error = "At least one profile must stay in the cycle (or add an enabled Default to use only the app slot)."
+                self.changed.emit()
+                return
+            chosen = [self._state.get("appSlot", 0)]
         self.request({"op": "set_allowed", "profiles": chosen})
 
     @Slot()
@@ -358,6 +372,54 @@ class Editor(QObject):
             return
         self.request({"op": "keymap_import", "backup": document}, True)
 
+    @Slot(QUrl)
+    def exportAll(self, url):
+        if self._busy or not url.isLocalFile():
+            return
+        path = Path(url.toLocalFile())
+        if not path.name.endswith(".tar.gz"):
+            path = path.with_name(path.name.removesuffix(".gz").removesuffix(".tar") + ".tar.gz")
+        self.archive_path = path
+        self.request({"op": "export_all"})
+
+    @Slot(QUrl, result='QVariantMap')
+    def inspectImport(self, url):
+        """Read a chosen file before asking for confirmation. Nothing is sent yet."""
+        self._pending_import = None
+        try:
+            if not url.isLocalFile():
+                raise ValueError("Choose a local file.")
+            path = Path(url.toLocalFile())
+            if path.suffix == ".json":
+                return {"ok": True, "legacy": True, "path": str(path)}
+            with path.open("rb") as stream:
+                document = service.read_archive(stream.read(service.ARCHIVE_LIMIT + 1))
+            if document.get("format") != service.EXPORT_FORMAT:
+                raise ValueError("Not a keypad export.")
+            config = document.get("config") if isinstance(document.get("config"), dict) else {}
+            self._pending_import = document
+            return {"ok": True, "legacy": False, "path": str(path),
+                    "device": document.get("device", ""), "deviceName": document.get("deviceName", ""),
+                    "created": document.get("created", ""), "apps": len(config.get("apps") or []),
+                    "profiles": len(config.get("keymaps") or {})}
+        except (OSError, ValueError) as error:
+            return {"ok": False, "error": str(error)}
+
+    @Slot()
+    def importAll(self):
+        document = getattr(self, "_pending_import", None)
+        self._pending_import = None
+        if document is None or self._busy:
+            return
+        self._target = {"profile": self._state.get("profile") or 0}
+        self.request({"op": "import_all", "export": document}, True)
+
+    @Slot()
+    def openSettingsFolder(self):
+        folder = self._state.get("device", {}).get("settingsFolder")
+        if folder:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
     def close(self):
         self.timer.stop()
         self.thread.quit()
@@ -376,7 +438,7 @@ def main():
         ("activation-token", "XDG_ACTIVATION_TOKEN"),
         ("desktop-startup-id", "DESKTOP_STARTUP_ID"),
     ) if os.environ.get(env)}
-    app = QGuiApplication(sys.argv[:1])
+    app = QApplication(sys.argv[:1])
     app.setApplicationName("sdcx-keypad-editor")
     app.setDesktopFileName("org.kde.sdcx-keypad-editor")
     app.setApplicationDisplayName("Keypad Editor")

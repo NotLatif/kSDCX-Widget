@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import colorsys
 import glob
+import io
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 
 SCHEMA = 2
@@ -128,11 +130,57 @@ def migrate_config():
     legacy.rename(backup)
 
 
-APP_FIELDS = ("name", "appId", "title", "process", "enabled")
+APP_FIELDS = ("name", "appId", "title", "process", "icon", "enabled")
+EXPORT_FORMAT = "sdcx-keypad-export"
+# Per-device settings an export carries; write counters stay with the physical pad.
+EXPORT_SKIP = {"writes", "writesSince", "lastCount"}
 
 
 class DeviceError(Exception):
     pass
+
+
+# --------------------------------------------------------------------------- export archives
+
+ARCHIVE_LIMIT = 8 * 1024 * 1024
+
+
+def write_archive(document: dict) -> bytes:
+    """A .tar.gz with manifest.json, config.json and device.json."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        members = {"manifest.json": {k: v for k, v in document.items() if k not in ("config", "deviceInfo")},
+                   "config.json": document["config"], "device.json": document.get("deviceInfo") or {}}
+        for name, value in members.items():
+            data = (json.dumps(value, indent=1) + "\n").encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime, info.mode = len(data), int(time.time()), 0o644
+            tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def read_archive(data: bytes) -> dict:
+    """Read an export without extracting anything to disk."""
+    if len(data) > ARCHIVE_LIMIT:
+        raise ValueError("The file is too large to be a keypad export.")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            def load(name, required=True):
+                try:
+                    member = tar.getmember(name)
+                except KeyError:
+                    if required:
+                        raise ValueError("The archive has no %s; it is not a keypad export." % name)
+                    return {}
+                if not member.isfile() or member.size > ARCHIVE_LIMIT:
+                    raise ValueError("Unexpected %s in the archive." % name)
+                return json.loads(tar.extractfile(member).read())
+            manifest, config, info = load("manifest.json"), load("config.json"), load("device.json", False)
+    except (tarfile.TarError, OSError, EOFError, UnicodeDecodeError) as error:
+        raise ValueError("Not a keypad export archive: %s" % error)
+    if not isinstance(manifest, dict):
+        raise ValueError("The archive's manifest is not valid.")
+    return dict(manifest, config=config, deviceInfo=info)
 
 
 # --------------------------------------------------------------------------- device
@@ -596,7 +644,6 @@ class Daemon:
 
     # config ------------------------------------------------------------------
     def load_config(self, identity=None) -> dict:
-        config = json.loads(json.dumps(DEFAULTS))
         migrate_config()
         settings_path = Path(CONFIG_DIR) / "settings.json"
         settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
@@ -605,12 +652,20 @@ class Daemon:
         selected = identity or settings.get("preferredDevice") or DEFAULT_DEVICE
         device = Device(selected if selected in LAYOUT_INDEX else DEFAULT_DEVICE)
         path = Path(CONFIG_DIR) / "devices" / device.id / "config.json"
-        if path.exists():
-            stored = json.loads(path.read_text())
-            if not isinstance(stored, dict):
-                raise ValueError("Device configuration must be an object")
-            config.update({k: v for k, v in stored.items() if k in DEFAULTS and k not in GLOBAL_FIELDS})
+        stored = json.loads(path.read_text()) if path.exists() else {}
+        config = self.clean_config(stored, device)
         config.update({k: v for k, v in settings.items() if k in GLOBAL_FIELDS})
+        self.device = device
+        return config
+
+    @staticmethod
+    def clean_config(stored, device: Device) -> dict:
+        """Per-device settings from a file or an export, with defaults and invalid
+        entries dropped. Global settings are not taken from it."""
+        if not isinstance(stored, dict):
+            raise ValueError("Device configuration must be an object")
+        config = json.loads(json.dumps(DEFAULTS))
+        config.update({k: v for k, v in stored.items() if k in DEFAULTS and k not in GLOBAL_FIELDS})
         profiles = {}
         for key, record in (config.get("profiles") or {}).items():
             if str(key).isdigit() and isinstance(record, dict):
@@ -646,7 +701,6 @@ class Daemon:
         config["lastCount"] = clamp(config["lastCount"], 1, 16)
         if not config.get("writesSince"):
             config["writesSince"] = time.strftime("%Y-%m-%d")
-        self.device = device
         return config
 
     @property
@@ -700,10 +754,29 @@ class Daemon:
     def apps_active(self) -> bool:
         return bool(self.config["appsEnabled"]) and any(r.get("enabled", True) for r in self.config["apps"])
 
-    def allowed(self) -> list[int]:
-        everything = [p for p in range(self.count) if not (self.apps_active and self.count > 1 and p == self.slot)]
+    @property
+    def slot_in_use(self) -> bool:
+        """The app slot belongs to window-aware switching, not to the normal cycle."""
+        return self.apps_active and self.count > 1
+
+    def normal_allowed(self) -> list[int]:
+        """Ticked profiles other than the app slot. Empty only when the slot is the
+        sole choice, which needs an enabled Default (something always matches)."""
+        everything = [p for p in range(self.count) if not (self.slot_in_use and p == self.slot)]
         chosen = [p for p in self.config["allowed"] if p in everything]
+        if not chosen and self.slot_in_use and self.slot in self.config["allowed"] and self.default_app() is not None:
+            return []
         return chosen or everything or [0]
+
+    def allowed(self) -> list[int]:
+        """The cycle. While window-aware is on, the app slot is part of it: landing on
+        it resumes window-aware switching (see on_profile)."""
+        normal = self.normal_allowed()
+        return sorted(normal + [self.slot]) if self.slot_in_use else normal
+
+    def slot_usable(self) -> bool:
+        """Landing on the app slot means something only if a rule (or Default) matches."""
+        return self.slot_in_use and self.match_window() is not None
 
     def find_app(self, rule_id) -> dict:
         for rule in self.config["apps"]:
@@ -860,26 +933,52 @@ class Daemon:
         if self.window_key is not None:
             self.suspended_key = self.window_key
         allowed = self.allowed()
-        if profile not in allowed:
+        # Landing on the app slot resumes window-aware switching for this window;
+        # with nothing to load there, the slot is skipped like an unticked profile.
+        slot_ok = self.slot_usable()
+
+        def usable(p):
+            return slot_ok if self.slot_in_use and p == self.slot else p in allowed
+
+        if not usable(profile):
             step = -1 if previous is not None and profile == (previous - 1) % self.count else 1
             target = profile
             for _ in range(self.count):
                 target = (target + step) % self.count
-                if target in allowed:
+                if usable(target):
                     break
             pad.set_profile(target)
             profile = pad.config()["profile"]
             self.event = "Skipped to profile %d (outside the allowed set)." % (profile + 1)
         else:
             self.event = "Profile %d active." % (profile + 1)
+        if self.slot_in_use and profile == self.slot and slot_ok:
+            self.enter_apps(already_on_slot=True)
+            return
         self.profile = profile
         self.cache_keymap()
-        if profile in allowed and self.config["lastProfile"] != profile:
+        if profile in self.normal_allowed() and self.config["lastProfile"] != profile:
             self.config["lastProfile"] = profile
             self.save_config()
         if self.config["autoApply"] if apply is None else apply:
             self.apply()
         self.schedule_refresh(profile)
+
+    def enter_apps(self, already_on_slot: bool = False) -> None:
+        """Resume window-aware switching now: load the matching app (or Default)."""
+        self.suspended_key = None
+        self.pending = None
+        if already_on_slot:
+            self.profile = self.slot
+            self.slot_keymap = None
+            self.schedule_refresh(self.slot)
+        rule = self.match_window() if self.apps_active else None
+        if rule is None:
+            self.event = "Window-aware: no app rule matches this window."
+            if already_on_slot:
+                self.switch_context(None)
+            return
+        self.switch_context(rule)
 
     def schedule_refresh(self, profile: int) -> None:
         # After the profile indicator (key 1 blinking profile+1 times) re-send the
@@ -889,7 +988,9 @@ class Daemon:
 
     # window-aware switching --------------------------------------------------
     def fallback_profile(self) -> int:
-        allowed = self.allowed()
+        allowed = self.normal_allowed()
+        if not allowed:     # only the app slot is ticked (Default always matches there)
+            return self.slot
         last = self.config["lastProfile"]
         return last if isinstance(last, int) and last in allowed else allowed[0]
 
@@ -1203,6 +1304,118 @@ class Daemon:
             self.config["keymaps"][str(profile)] = list(data)
         self.collect_writes(force=True)
 
+    def read_missing_keymaps(self) -> None:
+        """Read profiles whose keymap was never cached, then return to where the pad was."""
+        if not self.pad or self.paused or self.profile is None:
+            return
+        missing = [p for p in range(self.count)
+                   if str(p) not in self.config["keymaps"] and str(p) not in self.config["slotBackups"]]
+        if not missing:
+            return
+        pad = self.editable_pad()
+        start = self.profile
+        try:
+            for profile in missing:
+                pad.set_profile(profile)
+                if pad.config()["profile"] != profile:
+                    raise DeviceError("Could not activate profile %d to read it." % (profile + 1))
+                data = pad.keymap()
+                if pad.config()["profile"] != profile:
+                    raise DeviceError("The profile changed while reading profile %d." % (profile + 1))
+                self.config["keymaps"][str(profile)] = list(data)
+        finally:
+            pad.set_profile(start)
+            self.profile = pad.config()["profile"]
+            self.schedule_refresh(self.profile)
+            self.save_config()
+            if self.config["autoApply"]:
+                self.apply()
+
+    def export_document(self, read_pad: bool = True) -> dict:
+        """Everything this device has: profile keymaps and lighting, apps, cycle and slot."""
+        if read_pad:
+            self.read_missing_keymaps()
+        metadata_path = self.device_folder / "device.json"
+        try:
+            metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
+        except (OSError, ValueError):
+            metadata = {}
+        config = {k: json.loads(json.dumps(v)) for k, v in self.config.items()
+                  if k not in GLOBAL_FIELDS and k not in EXPORT_SKIP}
+        return {"format": EXPORT_FORMAT, "version": 1, "device": self.device.id,
+                "deviceName": self.device.layout["name"], "profileCount": self.count,
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "config": config, "deviceInfo": metadata}
+
+    def backup_before_import(self) -> Path:
+        """Keep the data an import replaces in temp/, replaced by every import."""
+        folder = self.device_folder / "temp"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.iterdir():
+            if old.is_file() or old.is_symlink():
+                old.unlink()
+        path = folder / "before-import.tar.gz"
+        path.write_bytes(write_archive(self.export_document(read_pad=False)))
+        return path
+
+    def import_all(self, document: dict) -> None:
+        """Replace this device's data with an export. Profile keymaps are written to the pad."""
+        if not isinstance(document, dict) or document.get("format") != EXPORT_FORMAT or document.get("version") != 1:
+            raise ValueError("Not a supported keypad export.")
+        if document.get("device") != self.device.id:
+            raise ValueError("This export belongs to %s; the active device is %s." % (document.get("device"), self.device.id))
+        stored = document.get("config")
+        if not isinstance(stored, dict):
+            raise ValueError("The export has no settings.")
+        for field in ("keymaps", "slotBackups", "profiles"):
+            entries = stored.get(field) or {}
+            if not isinstance(entries, dict):
+                raise ValueError("Invalid %s in the export." % field)
+            for key in entries:
+                if not str(key).isdigit() or int(key) >= self.count:
+                    raise ValueError("The export has profile %s; this pad has %d profiles." % (key, self.count))
+        cleaned = self.clean_config(stored, self.device)
+        # Each profile gets its own keymap back (a slot backup is the profile's own map).
+        targets = {}
+        for profile in range(self.count):
+            data = (cleaned["slotBackups"].get(str(profile)) or cleaned["keymaps"].get(str(profile))
+                    or self.config["slotBackups"].get(str(profile)))
+            if data:
+                targets[profile] = list(data)
+        pad = None
+        if targets:
+            if not self.pad or self.paused:
+                raise DeviceError("Connect the keypad (and resume the service) to import: profile keymaps are written to it.")
+            pad = self.editable_pad()
+        self.backup_before_import()
+        self.app, self.pending, self.suspended_key, self.slot_keymap = None, None, None, None
+        for profile, data in targets.items():
+            pad.set_profile(profile)
+            if pad.config()["profile"] != profile:
+                raise DeviceError("Could not activate profile %d; import stopped (see temp/)." % (profile + 1))
+            self.profile = profile
+            if pad.keymap() != data:
+                pad.set_keymap(data)
+            self.config["keymaps"][str(profile)] = list(data)
+            self.config["slotBackups"].pop(str(profile), None)
+        kept = {k: self.config[k] for k in GLOBAL_FIELDS | EXPORT_SKIP if k in self.config}
+        cleaned.update(kept)
+        cleaned["keymaps"] = dict(self.config["keymaps"])
+        cleaned["slotBackups"] = {}
+        self.config = cleaned
+        self.save_config()
+        self.event = "Imported the export. The previous data is in temp/before-import.tar.gz."
+        if pad is None:
+            return
+        target = self.fallback_profile()
+        pad.set_profile(target)
+        self.profile = pad.config()["profile"]
+        self.schedule_refresh(self.profile)
+        if self.apps_active:
+            self.enter_apps(already_on_slot=self.profile == self.slot)
+        if self.app is None and self.config["autoApply"]:
+            self.apply()
+        self.collect_writes(force=True)
+
     def export_keymaps(self) -> dict:
         return {"format": "sdcx-keymaps", "version": 1, "device": self.device.id,
                 "profiles": dict(self.config["keymaps"], **self.config["slotBackups"]),
@@ -1283,6 +1496,8 @@ class Daemon:
                 "index": index,
                 "allowed": index in self.allowed(),
                 "slot": self.apps_active and index == self.slot,
+                # The app slot is reserved for window-aware use once any app rule exists.
+                "slotReserved": bool(self.config["apps"]) and self.count > 1 and index == self.slot,
                 "hasLight": "light" in record, "hasKeys": "rgb" in record,
                 "hasKeymap": str(index) in self.config["keymaps"] or str(index) in self.config["slotBackups"],
                 "light": self.device.decode_light(record["light"]) if "light" in record else None,
@@ -1316,6 +1531,7 @@ class Daemon:
             } for r in self.config["apps"]],
             "activeApp": self.app["id"] if self.app else None,
             "appsEnabled": self.config["appsEnabled"], "appSlot": self.slot,
+            "defaultActive": self.default_app() is not None,
             "appDebounceMs": self.config["appDebounceMs"],
             "lastProfile": self.config["lastProfile"],
             "window": self.window, "rulesPaused": self.window_key is not None and self.window_key == self.suspended_key,
@@ -1356,6 +1572,12 @@ class Daemon:
             return result
         elif op == "keymap_import":
             self.import_keymaps(request["backup"])
+        elif op == "export_all":
+            result = self.status()
+            result["export"] = self.export_document()
+            return result
+        elif op == "import_all":
+            self.import_all(request["export"])
         elif op == "keymap_read":
             # Explicitly read any profile, including profiles outside the cycle.
             chosen = clamp(request["profile"], 0, self.count - 1)
@@ -1365,6 +1587,11 @@ class Daemon:
             self.cache_keymap()
         elif op == "set_profile":
             pad = self.require_pad()
+            if request.get("leaveApps") and self.config["appsEnabled"]:
+                # Picking a profile from the widget turns window-aware switching off.
+                self.config["appsEnabled"] = False
+                self.pending = None
+                self.save_config()
             if profile not in self.allowed():
                 raise ValueError("Profile %d is not in the allowed set." % (profile + 1))
             pad.set_profile(profile)
@@ -1384,6 +1611,8 @@ class Daemon:
                 self.on_profile(pad.config()["profile"], current)
         elif op == "set_allowed":
             chosen = sorted({clamp(p, 0, self.count - 1) for p in request.get("profiles") or []})
+            if chosen == [self.slot] and self.slot_in_use and self.default_app() is None:
+                raise ValueError("Only the app slot can stay in the cycle when an enabled Default exists.")
             self.config["allowed"] = chosen
             self.save_config()
             if self.pad and not self.paused and self.profile is not None and self.profile not in self.allowed():
@@ -1500,6 +1729,15 @@ class Daemon:
                 if self.suspended_key is not None and key != self.suspended_key:
                     self.suspended_key = None
             self.evaluate()
+        elif op == "apps_enter":
+            # Turn window-aware switching on and load the matching app right away.
+            if not any(r.get("enabled", True) for r in self.config["apps"]):
+                raise ValueError("Add an app rule (or Default) in the editor first.")
+            if not self.config["appsEnabled"]:
+                self.config["appsEnabled"] = True
+                self.save_config()
+            self.editable_pad()
+            self.enter_apps()
         elif op == "app_activate_default":
             rule = self.default_app()
             if rule is None or not self.config["appsEnabled"]:
@@ -1552,6 +1790,9 @@ class Daemon:
                         value = bool(value)
                     else:
                         value = str(value).strip()
+                    if key == "icon" and not value:
+                        # Empty resets to the icon of the app's .desktop file.
+                        value = desktop_icon(rule["appId"]) if rule.get("appId") else "application-x-executable"
                     if key == "title" and value:
                         try:
                             re.compile(value)
@@ -1620,6 +1861,8 @@ class Daemon:
                     self.config[key] = bool(value)
                     if key == "appsEnabled":
                         self.pending = None
+                        if value:
+                            self.suspended_key = None   # switching it on means "use the rules now"
                 elif key == "appSlot":
                     self.config[key] = clamp(value, 0, max(self.count - 1, 0))
                     self.slot_keymap = None
@@ -1839,6 +2082,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("id")
     p = sub.add_parser("profile", help="switch to profile N (1-based)")
     p.add_argument("number", type=int)
+    p.add_argument("--leave-apps", action="store_true", help="also turn window-aware switching off")
+    sub.add_parser("apps-enter", help="turn window-aware switching on and load the matching app now")
+    p = sub.add_parser("export-all", help="export everything for the active device to a .tar.gz")
+    p.add_argument("file")
+    p = sub.add_parser("import-all", help="replace the active device's data with an export (.tar.gz)")
+    p.add_argument("file")
     sub.add_parser("next")
     sub.add_parser("prev")
     sub.add_parser("default", help="activate the default app configuration")
@@ -1880,6 +2129,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--app-id")
     p.add_argument("--title", help="regular expression the window title must contain ('' = any)")
     p.add_argument("--process", help="program that must run in the window, e.g. claude ('' = any)")
+    p.add_argument("--icon", help="icon name or image path ('' = the app's own icon)")
     p.add_argument("--enabled", type=int, choices=(0, 1))
     # "app keymap --id X" copies the keymap of the profile that is active now.
     sub.add_parser("reset-writes", help="zero the write counters")
@@ -1955,7 +2205,17 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "default":
         request = {"op": "app_activate_default"}
     elif cmd == "profile":
-        request = {"op": "set_profile", "profile": args.number - 1}
+        request = {"op": "set_profile", "profile": args.number - 1, "leaveApps": args.leave_apps}
+    elif cmd == "apps-enter":
+        request = {"op": "apps_enter"}
+    elif cmd == "export-all":
+        request = {"op": "export_all"}
+    elif cmd == "import-all":
+        try:
+            with open(args.file, "rb") as stream:
+                request = {"op": "import_all", "export": read_archive(stream.read(ARCHIVE_LIMIT + 1))}
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     elif cmd in ("next", "prev"):
         request = {"op": "step", "delta": 1 if cmd == "next" else -1}
     elif cmd == "allow":
@@ -1990,7 +2250,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("app %s needs --id" % args.action)
         elif args.action == "set":
             fields = {"name": args.name, "appId": args.app_id, "title": args.title, "process": args.process,
-                      "enabled": args.enabled}
+                      "icon": args.icon, "enabled": args.enabled}
             request = {"op": "app_update", "id": args.id, "fields": {k: v for k, v in fields.items() if v is not None}}
         elif args.action == "delete":
             request = {"op": "app_delete", "id": args.id}
@@ -2051,6 +2311,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if cmd == "status" else 3
 
     status = reply.get("status") or {}
+    if reply.get("ok") and cmd == "export-all":
+        try:
+            with open(args.file, "wb") as stream:
+                stream.write(write_archive(status.pop("export")))
+        except OSError as error:
+            print("Error: %s" % error, file=sys.stderr)
+            return 1
     if reply.get("ok") and cmd == "keymap":
         if args.action == "export":
             try:

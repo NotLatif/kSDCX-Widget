@@ -26,6 +26,64 @@ Kirigami.ApplicationWindow {
             KWindowSystem.KWindowSystem.activateWindow(window, timestamp ? Number(timestamp[1]) : 0);
         }
     }
+    menuBar: QQC2.MenuBar {
+        QQC2.Menu {
+            title: qsTr("&File")
+            QQC2.Action {
+                text: qsTr("&Export All…")
+                icon.name: "document-export"
+                shortcut: "Ctrl+E"
+                enabled: !editor.busy && !!device.id
+                onTriggered: window.unreadProfiles.length && info.connected && !info.paused ? exportAllConfirm.open() : exportAllDialog.open()
+            }
+            QQC2.Action {
+                text: qsTr("&Import…")
+                icon.name: "document-import"
+                shortcut: StandardKey.Open
+                enabled: !editor.busy && !!device.id
+                onTriggered: importDialog.open()
+            }
+            QQC2.MenuSeparator {}
+            QQC2.Action {
+                text: qsTr("Export Keymaps Only (JSON)…")
+                enabled: !editor.busy && !!device.id
+                onTriggered: exportDialog.open()
+            }
+            QQC2.MenuSeparator {}
+            QQC2.Action {
+                text: qsTr("Open Settings &Folder")
+                icon.name: "folder-open"
+                enabled: !!device.settingsFolder
+                onTriggered: editor.openSettingsFolder()
+            }
+            QQC2.MenuSeparator {}
+            QQC2.Action {
+                text: qsTr("&Close Window")
+                icon.name: "window-close"
+                shortcut: StandardKey.Close
+                onTriggered: window.close()
+            }
+            QQC2.Action {
+                text: qsTr("&Quit")
+                icon.name: "application-exit"
+                shortcut: StandardKey.Quit
+                onTriggered: Qt.quit()
+            }
+        }
+        QQC2.Menu {
+            title: qsTr("&Help")
+            QQC2.Action {
+                text: qsTr("Report a &Problem…")
+                icon.name: "tools-report-bug"
+                onTriggered: Qt.openUrlExternally("https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md")
+            }
+            QQC2.Action {
+                text: qsTr("Project &Website")
+                icon.name: "internet-services"
+                onTriggered: Qt.openUrlExternally("https://github.com/NotLatif/kSDCX-Widget")
+            }
+        }
+    }
     property int rotation: initialRotation
     property bool lightingMode: false
     readonly property var selectedRecord: editor.target.app
@@ -141,22 +199,91 @@ Kirigami.ApplicationWindow {
         defaultSuffix: "json"
         onAccepted: editor.exportFile(selectedFile)
     }
+    readonly property var unreadProfiles: profiles.filter(function(p) { return !p.hasKeymap; }).map(function(p) { return p.index + 1; })
+    FileDialog {
+        id: exportAllDialog
+        title: qsTr("Export everything")
+        currentFolder: "file://" + (device.settingsFolder || "") + "/backups"
+        selectedFile: currentFolder + "/" + (device.id || "keypad") + "-" + new Date().toISOString().slice(0, 10) + ".tar.gz"
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Keypad exports (*.tar.gz)")]
+        onAccepted: editor.exportAll(selectedFile)
+    }
     FileDialog {
         id: importDialog
-        title: qsTr("Import keymaps (replaces matching profiles and apps)")
+        title: qsTr("Import")
         currentFolder: "file://" + (device.settingsFolder || "") + "/backups"
         fileMode: FileDialog.OpenFile
-        nameFilters: ["JSON files (*.json)"]
-        onAccepted: importConfirm.open()
+        nameFilters: [qsTr("Keypad exports (*.tar.gz)"), qsTr("Older keymap backups (*.json)")]
+        onAccepted: {
+            var result = editor.inspectImport(selectedFile);
+            if (!result.ok) { importError.subtitle = result.error; importError.open(); return; }
+            if (result.legacy) { legacyImportConfirm.open(); return; }
+            importConfirm.summary = result;
+            importConfirm.open();
+        }
     }
-    QQC2.Dialog {
+    Kirigami.PromptDialog {
+        id: importError
+        title: qsTr("Cannot import this file")
+        standardButtons: Kirigami.Dialog.Ok
+    }
+    Kirigami.Dialog {
         id: importConfirm
-        anchors.centerIn: parent
-        title: qsTr("Import keymaps?")
-        standardButtons: QQC2.Dialog.Ok | QQC2.Dialog.Cancel
-        modal: true
-        QQC2.Label { text: qsTr("This writes backed-up profiles to the pad and merges apps by id.\nRestore the app slot first if the backup includes it.\nIf interrupted, earlier verified profile writes remain applied.") }
+        property var summary: ({})
+        title: qsTr("Replace all current data?")
+        preferredWidth: Kirigami.Units.gridUnit * 30
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: qsTr("Replace and Import")
+                icon.name: "document-import"
+                onTriggered: { importConfirm.close(); editor.importAll(); }
+            }
+        ]
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: true
+                type: Kirigami.MessageType.Warning
+                text: qsTr("<b>Everything currently saved for %1 will be lost</b> and replaced by this export: profile keymaps (written to the pad), profile lighting, all apps and Default, the profile cycle and the app slot.").arg(device.name || device.id)
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Export from %1 (%2): %3 profile keymaps, %4 apps.")
+                    .arg(importConfirm.summary.deviceName || importConfirm.summary.device || "?")
+                    .arg((importConfirm.summary.created || "").slice(0, 16).replace("T", " "))
+                    .arg(importConfirm.summary.profiles || 0).arg(importConfirm.summary.apps || 0)
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("A copy of the current data is saved first to:\n%1/temp/before-import.tar.gz\nThe next import replaces that copy, so keep it elsewhere if you need it. Import it from File → Import to go back.").arg(device.settingsFolder || "")
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                text: qsTr("The pad switches through its profiles while their keymaps are written and checked. The keypad must be connected.")
+            }
+        }
+    }
+    Kirigami.PromptDialog {
+        id: legacyImportConfirm
+        title: qsTr("Import an older keymap backup?")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        subtitle: qsTr("This JSON backup only has keymaps. It writes the backed-up profiles to the pad and merges apps by id; nothing else changes. Restore the app slot first if the backup includes it.")
         onAccepted: editor.importFile(importDialog.selectedFile)
+    }
+    Kirigami.PromptDialog {
+        id: exportAllConfirm
+        title: qsTr("Read unread profiles first?")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        subtitle: qsTr("Profiles %1 have not been read yet. To export them, the pad switches to each one, reads it and comes back.").arg(window.unreadProfiles.join(", "))
+        onAccepted: exportAllDialog.open()
     }
     QQC2.Dialog {
         id: copyConfirm
@@ -218,6 +345,9 @@ Kirigami.ApplicationWindow {
                                     enabled: !modelData.slot
                                     onToggled: editor.allowed(modelData.index, checked)
                                     Accessible.name: qsTr("Profile %1 in cycle").arg(modelData.index + 1)
+                                    QQC2.ToolTip.text: modelData.slot ? qsTr("App slot: in the cycle while window-aware is on. Landing on it loads the matching app.")
+                                        : qsTr("Include profile %1 when switching profiles").arg(modelData.index + 1)
+                                    QQC2.ToolTip.visible: hovered
                                 }
                                 QQC2.Button {
                                     Layout.fillWidth: true
@@ -392,21 +522,16 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         QQC2.ComboBox { id: copySource; Layout.fillWidth: true; model: targets; textRole: "name" }
                         QQC2.Button {
-                            text: qsTr("Copy here")
+                            text: qsTr("Read and Copy here")
                             enabled: !editor.busy && targets.length > 0 && (window.lightingMode || keymapLength > 0)
                             onClicked: copyConfirm.open()
                         }
-                    }
-                    RowLayout {
-                        enabled: !editor.busy
-                        QQC2.Button { text: qsTr("Export…"); onClicked: exportDialog.open() }
-                        QQC2.Button { text: qsTr("Import…"); onClicked: importDialog.open() }
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         opacity: 0.7
-                        text: qsTr("Export includes profiles already read and all app rules. Visit unread profiles before backing up. Macros are preserved as references; their shared storage is not edited or backed up.")
+                        text: qsTr("Back up or restore everything from File → Export All / Import. Macros are preserved as references; their shared storage is not edited or backed up.")
                     }
                 }
                 Kirigami.Separator { Layout.fillHeight: true }
