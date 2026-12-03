@@ -409,16 +409,21 @@ class Daemon:
             return False
         self.ignore_notify_until = time.monotonic() + 1.5
         for _attempt in range(2):
-            if "light" in record:
-                self.device_light = pad.light()
-                if self.device_light != record["light"]:
-                    pad.set_light(record["light"])
-                    self.device_light = pad.light()
+            # Key colours first: the pad stores them but only redraws the LEDs when
+            # it receives a lighting-settings write, so send that afterwards whenever
+            # the colours changed, even if the settings themselves are identical.
+            colours_written = False
             if "rgb" in record:
                 self.device_rgb = pad.rgb()
                 if self.device_rgb != record["rgb"]:
                     pad.set_rgb(record["rgb"])
                     self.device_rgb = pad.rgb()
+                    colours_written = True
+            self.device_light = pad.light()
+            wanted = record.get("light", self.device_light)
+            if self.device_light != wanted or colours_written:
+                pad.set_light(wanted)
+                self.device_light = pad.light()
             if self.device_light == record.get("light", self.device_light) and self.device_rgb == record.get("rgb", self.device_rgb):
                 break
         else:

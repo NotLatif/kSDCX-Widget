@@ -5,7 +5,7 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
 
 - **Profile number** in the panel. Scroll over it or middle-click to change profile.
   The ring takes the profile's lighting colour.
-- **Rotate 180°** shows the key colour grid as seen with the pad turned around.
+- **Rotate 90°** turns the key colour grid clockwise in 90° steps to match how the pad sits on your desk.
 - **Lighting per profile:** effect, brightness, speed, effect colour, and all 12
   **key colours** are saved per profile and applied when that profile becomes active,
   whether you switch from the widget or with the keypad's own profile key.
@@ -115,5 +115,5 @@ Requests are 64-byte output reports `06 <cmd> ...`; replies are `AA <cmd> <len> 
 | `0A` | `06 0A` | bytes 5–15 lighting: type, 0, mode, brightness, speed, direction, mono, colour index, H, S, V |
 | `0B` | `06 0B 0B 00 00 <11 bytes>` | set lighting (global, not per profile) |
 | `13` | `06 13 3A 00 00` | bytes 8–43: RGB for keys 0–11 |
-| `14` | `06 14 24 00 00 00 00 00 <36 bytes>` | set key colours (bulk write verified) |
+| `14` | `06 14 24 00 00 00 00 00 <36 bytes>` | set key colours (bulk write verified). Stored at once, but the LEDs only redraw after a `0B` lighting write, so the service always sends one after changing colours |
 | `FB` | `06 FB <profile>` | set active profile |

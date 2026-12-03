@@ -152,7 +152,14 @@ PlasmoidItem {
     }
     property bool settingsPushed: false
     onServiceUpChanged: if (serviceUp && !settingsPushed) { settingsPushed = true; pushSettings(); }
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        // Carry over the old 180° toggle to the 90°-step rotation.
+        if (Plasmoid.configuration.rotateKeys) {
+            Plasmoid.configuration.keyRotation = 180;
+            Plasmoid.configuration.rotateKeys = false;
+        }
+        refresh();
+    }
 
     compactRepresentation: Item {
         id: compact

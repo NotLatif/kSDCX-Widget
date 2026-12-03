@@ -264,18 +264,28 @@ ColumnLayout {
                 spacing: Kirigami.Units.largeSpacing
                 enabled: full.ready && !!full.keys
                 // Physical layout: 3 columns x 4 rows; key index = column * 4 + row.
-                // "Rotate 180°" shows the grid as seen when the pad is turned around.
+                // The grid can be turned in 90° steps to match how the pad sits on the desk.
                 GridLayout {
-                    columns: 3
+                    id: keyGrid
+                    readonly property int rotation: Plasmoid.configuration.keyRotation
+                    readonly property bool sideways: rotation === 90 || rotation === 270
+                    columns: sideways ? 4 : 3
                     rowSpacing: Kirigami.Units.smallSpacing
                     columnSpacing: Kirigami.Units.smallSpacing
                     Repeater {
                         model: 12
                         Swatch {
                             required property int index
-                            readonly property bool rotated: Plasmoid.configuration.rotateKeys
-                            readonly property int row: rotated ? 3 - Math.floor(index / 3) : Math.floor(index / 3)
-                            readonly property int column: rotated ? 2 - index % 3 : index % 3
+                            // Position in the displayed (rotated) grid ...
+                            readonly property int shownRow: Math.floor(index / keyGrid.columns)
+                            readonly property int shownColumn: index % keyGrid.columns
+                            // ... mapped back to the physical key (rotation is clockwise).
+                            readonly property int row: keyGrid.rotation === 90 ? 3 - shownColumn
+                                : keyGrid.rotation === 180 ? 3 - shownRow
+                                : keyGrid.rotation === 270 ? shownColumn : shownRow
+                            readonly property int column: keyGrid.rotation === 90 ? shownRow
+                                : keyGrid.rotation === 180 ? 2 - shownColumn
+                                : keyGrid.rotation === 270 ? 2 - shownRow : shownColumn
                             readonly property int key: column * 4 + row
                             size: Kirigami.Units.gridUnit * 2
                             color: full.keys ? full.keys[key] : "transparent"
@@ -287,12 +297,10 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.alignment: Qt.AlignTop
                     QQC2.Button {
-                        text: i18n("Rotate 180°")
+                        text: i18n("Rotate 90°")
                         icon.name: "object-rotate-right"
-                        checkable: true
-                        checked: Plasmoid.configuration.rotateKeys
-                        onToggled: Plasmoid.configuration.rotateKeys = checked
-                        QQC2.ToolTip.text: i18n("Show the keys as seen with the keypad turned around")
+                        onClicked: Plasmoid.configuration.keyRotation = (Plasmoid.configuration.keyRotation + 90) % 360
+                        QQC2.ToolTip.text: i18n("Turn the key grid clockwise to match your keypad (now %1°)", Plasmoid.configuration.keyRotation)
                         QQC2.ToolTip.visible: hovered
                     }
                     QQC2.Button {

@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
@@ -17,6 +18,14 @@ Kirigami.FormLayout {
         from: 300
         to: 10000
         stepSize: 100
+    }
+    QQC2.Button {
+        Kirigami.FormData.label: i18n("Saved profiles:")
+        text: i18n("Open config folder")
+        icon.name: "folder-open"
+        onClicked: Qt.openUrlExternally(StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/sdcx-keypad")
+        QQC2.ToolTip.text: i18n("~/.config/sdcx-keypad: config.json holds every profile's lighting and key colours")
+        QQC2.ToolTip.visible: hovered
     }
     QQC2.CheckBox {
         id: wheel
