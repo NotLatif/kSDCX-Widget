@@ -55,6 +55,10 @@ DEFAULTS = {
     "siteDir": DEFAULT_SITE,
     "chromeCommand": "flatpak run com.google.Chrome",
     "lastCount": 6,
+    # The firmware blinks key 1 once per profile number after a switch and leaves it
+    # black afterwards; lighting is re-sent once the blinking should be over.
+    "indicatorBase": 0.6,      # seconds
+    "indicatorPerBlink": 0.55,  # seconds per blink
     "profiles": {},            # "0": {"light": [11 bytes], "rgb": [36 bytes]}
 }
 
@@ -230,7 +234,7 @@ class Daemon:
         self.ignore_notify_until = 0.0
         self.failures = 0
         self.after_web = False
-        self.reverify_at = 0.0
+        self.refresh_times: list[float] = []   # when to re-send lighting after a switch
         self.foreign = ""          # who else is using the keypad, if anyone
         self.warning = ""
         self.foreign_checked = 0.0
@@ -355,11 +359,9 @@ class Daemon:
                 self.pad.notified = False
                 if time.monotonic() >= self.ignore_notify_until and self.config["followPad"] and not self.foreign:
                     self.capture(self.profile, source="keypad")
-            if self.pad and self.reverify_at and time.monotonic() >= self.reverify_at:
-                # Second look shortly after a switch, in case something overwrote the lighting.
-                self.reverify_at = 0.0
-                if self.config["autoApply"]:
-                    self.apply(self.profile)
+            if self.pad and self.refresh_times and time.monotonic() >= self.refresh_times[0]:
+                self.refresh_times.pop(0)
+                self.refresh_leds(self.profile)
             self.failures = 0
         except DeviceError as error:
             # A single missed reply (e.g. another program talking to the pad) is not a disconnect.
@@ -400,7 +402,10 @@ class Daemon:
         self.profile = profile
         if self.config["autoApply"] if apply is None else apply:
             self.apply(profile)
-            self.reverify_at = time.monotonic() + 0.5
+        # After the profile indicator (key 1 blinking profile+1 times) re-send the
+        # lighting, then once more a second later in case the estimate is short.
+        done = time.monotonic() + self.config["indicatorBase"] + self.config["indicatorPerBlink"] * (profile + 1)
+        self.refresh_times = [done, done + 1.0]
 
     def apply(self, profile: int) -> bool:
         pad = self.require_pad()
@@ -431,6 +436,22 @@ class Daemon:
         self.ignore_notify_until = time.monotonic() + 1.5
         self.warning = ""
         return True
+
+    def refresh_leds(self, profile: int | None) -> None:
+        """Re-send key colours and lighting even if they read back unchanged: the
+        pad only redraws on a lighting write, and its profile indicator leaves key 1
+        dark."""
+        pad = self.require_pad()
+        if profile is None:
+            return
+        record = (self.record(profile) or {}) if self.config["autoApply"] else {}
+        rgb = record.get("rgb") or pad.rgb()
+        light = record.get("light") or pad.light()
+        self.ignore_notify_until = time.monotonic() + 1.5
+        pad.set_rgb(rgb)
+        pad.set_light(light)
+        self.device_rgb, self.device_light = list(rgb), list(light)
+        self.ignore_notify_until = time.monotonic() + 1.5
 
     def capture(self, profile: int | None, source: str = "widget") -> None:
         pad = self.require_pad()
@@ -617,6 +638,11 @@ class Daemon:
                     self.config[key] = bool(value)
                 elif key == "pollMs":
                     self.config[key] = clamp(value, 100, 5000)
+                elif key in ("indicatorBase", "indicatorPerBlink"):
+                    value = float(value)
+                    if not 0 <= value <= 5:
+                        raise ValueError("%s must be between 0 and 5 seconds." % key)
+                    self.config[key] = value
                 elif key == "port":
                     self.config[key] = clamp(value, 1024, 65535)
                 elif key in ("siteDir", "chromeCommand"):
@@ -848,7 +874,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("forget", help="delete a profile's saved lighting")
     p.add_argument("--profile", type=int)
     p = sub.add_parser("option")
-    p.add_argument("name", choices=("autoApply", "followPad", "pollMs", "port", "siteDir", "chromeCommand"))
+    p.add_argument("name", choices=("autoApply", "followPad", "pollMs", "port", "siteDir", "chromeCommand",
+                                    "indicatorBase", "indicatorPerBlink"))
     p.add_argument("value")
     sub.add_parser("pause")
     sub.add_parser("resume")
@@ -914,6 +941,8 @@ def main(argv: list[str] | None = None) -> int:
             value = value.lower() in ("1", "true", "on", "yes")
         elif args.name in ("pollMs", "port"):
             value = int(value)
+        elif args.name in ("indicatorBase", "indicatorPerBlink"):
+            value = float(value)
         request = {"op": "set_option", "options": {args.name: value}}
     elif cmd in ("pause", "resume"):
         request = {"op": "pause", "paused": cmd == "pause"}
