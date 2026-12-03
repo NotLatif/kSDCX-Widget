@@ -76,6 +76,21 @@ class EditorMacros(unittest.TestCase):
         self.assertEqual(e.error, '')
         e.addTap(0, 'Shift+&')
         self.assertTrue(e.error)
+
+    def test_app_lock_requests_share_service_state(self):
+        e = self.editor
+        e._target = {'app': 'test-app'}
+        with patch.object(e, 'request') as request:
+            e.setAppLocked(True)
+            request.assert_called_once_with({'op': 'app_lock', 'app': 'test-app'})
+            request.reset_mock()
+            # Unlock remains possible after navigating to a profile.
+            e._target = {'profile': 0}
+            e.setAppLocked(False)
+            request.assert_called_once_with({'op': 'app_lock', 'app': None})
+            request.reset_mock()
+            e.setAppLocked(True)
+            request.assert_not_called()
         e.clearError()
         self.assertEqual(e.error, '')
 

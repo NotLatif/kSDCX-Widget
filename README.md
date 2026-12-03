@@ -147,6 +147,12 @@ Next/Previous pauses app rules until another window gets focus. Picking a profil
 button in the widget turns window-aware off until you turn it on again (the switch,
 or the app slot's button).
 
+To test an app while editing, click the lock icon beside the editor's lighting/key
+bindings toggle, or beside the active app in the widget. Its bindings and lighting
+stay active regardless of window focus until you deselect the lock in either
+place. Both controls show the same lock. Closing the editor or restarting the
+service keeps the lock; unlock before switching profiles or deleting that app.
+
 Click an app's icon, or the pencil → **Icon: Choose…**, to pick any theme icon or
 an image file with KDE's icon picker. **Reset** goes back to the app's own icon.
 

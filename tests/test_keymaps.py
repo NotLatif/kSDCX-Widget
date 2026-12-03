@@ -107,6 +107,74 @@ class Keymaps(unittest.TestCase):
         self.rule = {'id': 'app', 'name': 'App', 'keymap': list(self.d.pad.maps[0])}
         self.d.config['apps'] = [self.rule]
 
+    def test_app_lock_survives_focus_changes_and_updates_live_keys(self):
+        self.d.config['appsEnabled'] = False
+        self.d.suspended_key = ('other', 1)
+        self.d.handle({'op': 'app_lock', 'app': 'app'})
+        self.assertIs(self.d.app, self.rule)
+        self.assertEqual(self.d.status()['lockedApp'], 'app')
+        before = dict(self.d.pad.writes)
+        for app_id in ('other', 'editor', 'another'):
+            self.d.handle({'op': 'context', 'window': {'appId': app_id, 'pid': 1}})
+            self.d.evaluate()
+            self.assertIs(self.d.app, self.rule)
+        self.assertEqual(self.d.pad.writes, before)
+        self.d.handle({'op': 'key_set', 'app': 'app', 'slot': 0, 'binding': self.binding})
+        self.assertEqual(self.d.pad.maps[self.d.slot][:4], self.binding)
+        self.d.handle({'op': 'app_lock', 'app': None})
+        self.assertIsNone(self.d.app)
+        self.assertIsNone(self.d.status()['lockedApp'])
+
+    def test_app_lock_requires_explicit_unlock_before_manual_switch_or_delete(self):
+        self.d.handle({'op': 'app_lock', 'app': 'app'})
+        for request in ({'op': 'set_profile', 'profile': 1}, {'op': 'step'},
+                        {'op': 'app_delete', 'id': 'app'}, {'op': 'slot_restore'},
+                        {'op': 'key_set', 'profile': 1, 'slot': 0, 'binding': self.binding}):
+            before = list(self.d.pad.log)
+            with self.assertRaisesRegex(ValueError, 'Unlock'):
+                self.d.handle(request)
+            self.assertEqual(self.d.pad.log, before)
+            self.assertEqual(self.d.config['lockedApp'], 'app')
+        # A physical profile change restores the locked app, rather than unlocking.
+        self.d.pad.profile = 1
+        self.d.on_profile(1, self.d.slot)
+        self.assertEqual(self.d.pad.profile, self.d.slot)
+        self.assertIs(self.d.app, self.rule)
+
+    def test_app_lock_persists_and_unlock_works_disconnected(self):
+        self.rule['enabled'] = False
+        self.d.handle({'op': 'app_lock', 'app': 'app'})
+        restored = self.d.clean_config(self.d.config, self.d.device)
+        self.assertEqual(restored['lockedApp'], 'app')
+        self.d.config = restored
+        self.d.app = None
+        self.d.evaluate()
+        self.assertEqual(self.d.app['id'], 'app')
+        self.d.pad = None
+        self.d.handle({'op': 'app_lock', 'app': None})
+        self.assertIsNone(self.d.config['lockedApp'])
+        restored['lockedApp'] = 'missing'
+        self.assertIsNone(self.d.clean_config(restored, self.d.device)['lockedApp'])
+
+    def test_unlock_immediately_loads_focused_app(self):
+        self.rule['appId'] = 'app'
+        other = dict(self.rule, id='other', name='Other', appId='other')
+        self.d.config['apps'].append(other)
+        self.d.window = {'appId': 'other'}
+        self.d.handle({'op': 'app_lock', 'app': 'app'})
+        self.d.handle({'op': 'app_lock', 'app': None})
+        self.assertIs(self.d.app, other)
+
+    def test_app_lock_applies_lighting_even_without_auto_apply(self):
+        self.rule['light'] = list(self.d.pad.lighting)
+        self.rule['light'][4] = 3
+        self.rule['rgb'] = [0] * self.d.device.rgb_len
+        self.d.handle({'op': 'app_lock', 'app': 'app'})
+        self.assertEqual(self.d.pad.lighting, self.rule['light'])
+        self.assertEqual(self.d.pad.colours[:3], [0, 0, 0])
+        self.d.handle({'op': 'set_keys', 'app': 'app', 'key': 0, 'color': '#ff0000'})
+        self.assertEqual(self.d.pad.colours[:3], [255, 0, 0])
+
     def test_packet_and_counter(self):
         pad = object.__new__(s.Keypad)
         pad.device = s.Device()
@@ -557,6 +625,10 @@ class MultiDevice(unittest.TestCase):
             request.assert_called_with({'op': 'use', 'id': '0461_4001'})
             self.assertEqual(s.main(['keys', '--all', '#123456']), 0)
             request.assert_called_with({'op': 'set_keys', 'all': '#123456'})
+            self.assertEqual(s.main(['app-lock', '--id', 'app']), 0)
+            request.assert_called_with({'op': 'app_lock', 'app': 'app'})
+            self.assertEqual(s.main(['app-lock']), 0)
+            request.assert_called_with({'op': 'app_lock', 'app': None})
 
     def test_config_count_fallback_and_layer_count(self):
         pad = ProtocolPad(s.Device())

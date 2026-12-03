@@ -94,6 +94,10 @@ PlasmoidItem {
         else run("profile " + (profile.index + 1) + (info.appsEnabled && hasApps ? " --leave-apps" : ""));
     }
     function setWindowAware(on) { if (on) run("apps-enter"); else setOption("appsEnabled", "0"); }
+    function toggleAppLock() {
+        if (info.lockedApp) run("app-lock");
+        else if (activeApp) run("app-lock --id " + shellQuote(activeApp.id));
+    }
     function step(delta) { run(delta > 0 ? "next" : "prev"); }
     function setAllowed(list) { run("allow " + shellQuote(list.length ? list.map(function(p) { return p + 1; }).join(",") : "all")); }
     function toggleAllowed(index, on) {

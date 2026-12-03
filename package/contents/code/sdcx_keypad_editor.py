@@ -402,6 +402,12 @@ class Editor(QObject):
     def selectApp(self, app_id):
         self.select({"app": app_id})
 
+    @Slot(bool)
+    def setAppLocked(self, locked):
+        if locked and not self._target.get("app"):
+            return
+        self.request({"op": "app_lock", "app": self._target.get("app") if locked else None})
+
     def select(self, target):
         if self._busy:
             return

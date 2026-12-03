@@ -90,6 +90,7 @@ DEFAULTS = {
     # app's keymap is written into the "app slot" profile and its lighting applied.
     "apps": [],
     "appsEnabled": True,
+    "lockedApp": None,         # explicit editor lock, independent of window focus
     "appSlot": None,           # None = last profile; otherwise zero-based
     "appDebounceMs": 700,      # window must keep focus this long before switching
     "lastProfile": None,       # last profile picked by the user (fallback)
@@ -136,7 +137,7 @@ def migrate_config():
 APP_FIELDS = ("name", "appId", "title", "process", "icon", "enabled")
 EXPORT_FORMAT = "sdcx-keypad-export"
 # Per-device settings an export carries; write counters stay with the physical pad.
-EXPORT_SKIP = {"writes", "writesSince", "lastCount"}
+EXPORT_SKIP = {"writes", "writesSince", "lastCount", "lockedApp"}
 
 
 class DeviceError(Exception):
@@ -815,6 +816,8 @@ class Daemon:
                     clean[key] = rule[key]
             apps.append(clean)
         config["apps"] = apps
+        if config.get("lockedApp") not in [r["id"] for r in apps]:
+            config["lockedApp"] = None
         maps = config.get("keymaps")
         config["keymaps"] = {str(k): v for k, v in (maps.items() if isinstance(maps, dict) else [])
                              if str(k).isdigit() and 0 <= int(k) < 16 and valid_bytes(v, device.keymap_len)}
@@ -1054,6 +1057,11 @@ class Daemon:
     def on_profile(self, profile: int, previous: int | None, apply: bool | None = None) -> None:
         """A profile the user picked (widget, shortcut, the pad's key) became active."""
         pad = self.require_pad()
+        if self.config.get("lockedApp"):
+            self.profile = profile
+            self.slot_keymap = None
+            self.switch_context(self.find_app(self.config["lockedApp"]))
+            return
         # A manual pick overrides app rules until another window gets focus.
         self.app = None
         self.pending = None
@@ -1146,6 +1154,12 @@ class Daemon:
         """Pick the context for the focused window; switch once it has been stable."""
         if self.paused or not self.pad or self.profile is None:
             return
+        if self.config.get("lockedApp"):
+            rule = self.find_app(self.config["lockedApp"])
+            if self.app is not rule or self.profile != self.slot:
+                self.switch_context(rule)
+            self.pending = None
+            return
         if not self.apps_active:
             if self.app is not None:
                 self.switch_context(None)
@@ -1167,6 +1181,8 @@ class Daemon:
             self.switch_context(rule)
 
     def switch_context(self, rule: dict | None) -> None:
+        if self.config.get("lockedApp"):
+            rule = self.find_app(self.config["lockedApp"])
         pad = self.require_pad()
         self.pending = None
         if rule is not None:
@@ -1204,7 +1220,7 @@ class Daemon:
             self.event = "Profile %d active (no app rule matches)." % (target + 1)
         if rule is None:
             self.cache_keymap()
-        if self.config["autoApply"]:
+        if self.config["autoApply"] or self.config.get("lockedApp"):
             self.apply()
 
     def context_name(self) -> str:
@@ -1371,6 +1387,7 @@ class Daemon:
         return self.config["slotBackups"].get(str(profile)) or self.config["keymaps"].get(str(profile))
 
     def select_for_edit(self, profile: int) -> Keypad:
+        self.require_unlocked()
         pad = self.editable_pad()
         self.app = None
         self.pending = None
@@ -1694,6 +1711,7 @@ class Daemon:
                 "active": r is self.app, "default": bool(r.get("default")),
             } for r in self.config["apps"]],
             "activeApp": self.app["id"] if self.app else None,
+            "lockedApp": self.config.get("lockedApp"),
             "appsEnabled": self.config["appsEnabled"], "appSlot": self.slot,
             "defaultActive": self.default_app() is not None,
             "appDebounceMs": self.config["appDebounceMs"],
@@ -1707,6 +1725,10 @@ class Daemon:
         }
 
     # requests ----------------------------------------------------------------
+    def require_unlocked(self) -> None:
+        if self.config.get("lockedApp"):
+            raise ValueError("Unlock the app in the editor or widget first.")
+
     def handle(self, request: dict) -> dict:
         op = request.get("op")
         profile = request.get("profile", self.profile)
@@ -1767,6 +1789,7 @@ class Daemon:
             result["export"] = self.export_document()
             return result
         elif op == "import_all":
+            self.require_unlocked()
             self.import_all(request["export"])
             result = self.status()
             result["macros"] = self.config.get("macros")
@@ -1779,6 +1802,7 @@ class Daemon:
             self.select_for_edit(chosen)
             self.cache_keymap()
         elif op == "set_profile":
+            self.require_unlocked()
             pad = self.require_pad()
             if request.get("leaveApps") and self.config["appsEnabled"]:
                 # Picking a profile from the widget turns window-aware switching off.
@@ -1790,6 +1814,7 @@ class Daemon:
             pad.set_profile(profile)
             self.on_profile(pad.config()["profile"], self.profile)
         elif op == "step":
+            self.require_unlocked()
             pad = self.require_pad()
             allowed = self.allowed()
             delta = 1 if int(request.get("delta", 1)) >= 0 else -1
@@ -1913,6 +1938,24 @@ class Daemon:
                 self.config["profiles"].pop(str(request["profile"]), None)
             self.save_config()
         # ---- window-aware switching
+        elif op == "app_lock":
+            app_id = request.get("app")
+            if app_id:
+                self.require_unlocked()
+                rule = self.find_app(app_id)
+                self.editable_pad()
+                self.switch_context(rule)
+                # Testing must apply the app's lighting even when auto-apply is off.
+                if not self.config["autoApply"]:
+                    self.apply()
+                self.config["lockedApp"] = app_id
+            else:
+                self.config["lockedApp"] = None
+                self.pending = None
+                self.suspended_key = None
+            self.save_config()
+            if not app_id and self.pad and not self.paused:
+                self.switch_context(self.match_window() if self.apps_active else None)
         elif op == "context":
             window = request.get("window") or {}
             self.window = {k: window.get(k, "") for k in ("appId", "name", "title", "pid", "launcher")}
@@ -1997,6 +2040,8 @@ class Daemon:
             self.evaluate()
         elif op == "app_delete":
             rule = self.find_app(request.get("id"))
+            if rule["id"] == self.config.get("lockedApp"):
+                self.require_unlocked()
             self.config["apps"].remove(rule)
             self.save_config()
             self.pending = None
@@ -2021,6 +2066,7 @@ class Daemon:
             self.save_config()
             self.event = "Copied profile %d's keymap to %s." % (self.profile + 1, rule["name"])
         elif op == "slot_restore":
+            self.require_unlocked()
             # Put the slot profile's original keymap back and stay on that profile.
             slot = clamp(request.get("profile", self.slot), 0, self.count - 1)
             backup = self.config["slotBackups"].get(str(slot))
@@ -2277,6 +2323,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("number", type=int)
     p.add_argument("--leave-apps", action="store_true", help="also turn window-aware switching off")
     sub.add_parser("apps-enter", help="turn window-aware switching on and load the matching app now")
+    p = sub.add_parser("app-lock", help="lock to an app; omit --id to unlock")
+    p.add_argument("--id")
     p = sub.add_parser("export-all", help="export everything for the active device to a .tar.gz")
     p.add_argument("file")
     p = sub.add_parser("import-all", help="replace the active device's data with an export (.tar.gz)")
@@ -2437,6 +2485,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("keys needs --all, --colors or --key with --color")
     elif cmd in ("apply", "copy-to-all", "forget"):
         request = with_profile({"op": cmd.replace("-", "_")})
+    elif cmd == "app-lock":
+        request = {"op": "app_lock", "app": args.id}
     elif cmd == "context":
         request = {"op": "context", "window": json.loads(args.window)}
     elif cmd == "app":

@@ -10,8 +10,8 @@ Implementation notes:
   without indices are omitted.
 - The HCY-K012 retains its verified command-20 colour writer and upright editor
   orientation. Other layouts use the vendor’s chunked command-18 colour writer.
-- The issue template is included. Per the project owner, there is no GitHub
-  repository yet, so notices have no link until a repository exists.
+- The issue template is included. The widget and editor notices link to
+  https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md.
 - Generated files are included locally; redistribution terms still need a decision
   before public publication.
 

@@ -138,7 +138,9 @@ Kirigami.ApplicationWindow {
     }
     function keyRect(key) {
         var k = baseRect(key);
-        var x = k.x - bounds.x, y = k.y - bounds.y;
+        // Mirror the shared layout to match the physical keys, before rotation.
+        // Keep each key's slot so bindings and colours follow its new position.
+        var x = bounds.w - (k.x - bounds.x) - k.w, y = k.y - bounds.y;
         if (rotation === 90) return {x: bounds.h - y - k.h, y: x, w: k.h, h: k.w};
         if (rotation === 180) return {x: bounds.w - x - k.w, y: bounds.h - y - k.h, w: k.w, h: k.h};
         if (rotation === 270) return {x: y, y: bounds.w - x - k.w, w: k.h, h: k.w};
@@ -307,6 +309,32 @@ Kirigami.ApplicationWindow {
     }
 
     pageStack.initialPage: Kirigami.Page {
+        id: editorPage
+        titleDelegate: Item {
+            Layout.fillWidth: true
+            Layout.preferredWidth: editorPage.width
+            implicitHeight: Math.max(pageHeading.implicitHeight, hardwareStatus.implicitHeight)
+            Kirigami.Heading {
+                id: pageHeading
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, hardwareStatus.x - Kirigami.Units.largeSpacing)
+                text: editorPage.title
+                elide: Text.ElideRight
+                level: 2
+            }
+            QQC2.Label {
+                id: hardwareStatus
+                anchors.verticalCenter: parent.verticalCenter
+                x: parent.mapFromItem(editorPage, editorPage.width / 2, 0).x - width / 2
+                visible: !!device.id
+                text: (device.name || device.id || "") + " · " + (device.tested ? qsTr("Tested") : qsTr("Untested"))
+                color: device.tested ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.neutralTextColor
+                QQC2.ToolTip.text: device.tested ? qsTr("Tested on hardware") : qsTr("This model has not been tested on hardware")
+                QQC2.ToolTip.visible: statusHover.hovered
+                HoverHandler { id: statusHover }
+            }
+        }
         actions: [
             Kirigami.Action {
                 text: window.macroMode ? qsTr("Back to Key Bindings") : qsTr("Macros")
@@ -340,15 +368,6 @@ Kirigami.ApplicationWindow {
                 text: info.foreign ? qsTr("Another program is using the pad: %1. Close it before editing.").arg(info.foreign)
                     : info.paused ? qsTr("The service is paused.") : qsTr("Pad disconnected. Stored app keymaps can still be edited.")
                 type: Kirigami.MessageType.Warning
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: !!device.id
-                wrapMode: Text.WordWrap
-                font: Kirigami.Theme.smallFont
-                text: device.tested ? qsTr("Hardware tested: HCY-K012") : qsTr("Untested device: <a href=\"https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md\">report problems on GitHub</a>. Only HCY-K012 has been tested on hardware.")
-                textFormat: Text.StyledText
-                onLinkActivated: link => Qt.openUrlExternally(link)
             }
             QQC2.Label { visible: editor.message.length > 0; text: editor.message }
             MacroEditor {
@@ -457,11 +476,33 @@ Kirigami.ApplicationWindow {
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    QQC2.Button {
-                        text: window.lightingMode ? qsTr("Switch to key bindings") : qsTr("Switch to lighting")
-                        icon.name: window.lightingMode ? "input-keyboard" : "color-picker"
-                        visible: modes.length > 0
-                        onClicked: window.lightingMode = !window.lightingMode
+                    RowLayout {
+                        Layout.fillWidth: true
+                        QQC2.Button {
+                            text: window.lightingMode ? qsTr("Switch to key bindings") : qsTr("Switch to lighting")
+                            icon.name: window.lightingMode ? "input-keyboard" : "color-picker"
+                            visible: modes.length > 0
+                            onClicked: window.lightingMode = !window.lightingMode
+                        }
+                        QQC2.ToolButton {
+                            visible: !!editor.target.app || !!info.lockedApp
+                            enabled: !editor.busy && (!!info.lockedApp || (!!info.connected && !info.paused))
+                            icon.name: info.lockedApp ? "object-locked" : "object-unlocked"
+                            checkable: true
+                            checked: !!info.lockedApp
+                            text: info.lockedApp ? qsTr("Unlock app") : qsTr("Lock keypad to this app")
+                            display: QQC2.AbstractButton.IconOnly
+                            Accessible.name: text
+                            QQC2.ToolTip.text: text
+                            QQC2.ToolTip.visible: hovered
+                            onClicked: editor.setAppLocked(!info.lockedApp)
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: !!info.lockedApp
+                            text: qsTr("Locked to %1").arg((window.apps.find(function(a) { return a.id === info.lockedApp; }) || {}).name || "")
+                            elide: Text.ElideRight
+                        }
                     }
                     QQC2.Label {
                         Layout.fillWidth: true

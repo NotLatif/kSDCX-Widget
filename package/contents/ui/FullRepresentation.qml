@@ -225,7 +225,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                visible: !!full.applet.activeApp
+                visible: !!full.applet.activeApp || !!full.info && !!full.info.lockedApp
                 Kirigami.Icon {
                     source: full.applet.activeApp ? full.applet.activeApp.icon : ""
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
@@ -233,8 +233,22 @@ ColumnLayout {
                 }
                 QQC2.Label {
                     Layout.fillWidth: true
-                    text: full.applet.activeApp ? i18n("Active: %1", full.applet.activeApp.name) : ""
+                    text: full.info && full.info.lockedApp
+                        ? i18n("Locked: %1", ((full.info.apps || []).find(function(a) { return a.id === full.info.lockedApp; }) || {}).name || "")
+                        : full.applet.activeApp ? i18n("Active: %1", full.applet.activeApp.name) : ""
                     elide: Text.ElideRight
+                }
+                QQC2.ToolButton {
+                    enabled: full.applet.serviceUp && (!!full.info.lockedApp || full.ready)
+                    icon.name: full.info && full.info.lockedApp ? "object-locked" : "object-unlocked"
+                    checkable: true
+                    checked: !!full.info && !!full.info.lockedApp
+                    text: checked ? i18n("Unlock app") : i18n("Lock keypad to this app")
+                    display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: text
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    onClicked: full.applet.toggleAppLock()
                 }
             }
             QQC2.Button {
