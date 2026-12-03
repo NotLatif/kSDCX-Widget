@@ -26,6 +26,20 @@ EDITOR_BUS_PATH = "/org/kde/sdcx_keypad_editor"
 APPLICATION_INTERFACE = "org.freedesktop.Application"
 
 
+# Linux evdev key code -> USB HID usage, for recording physical keys.
+EVDEV_HID = {1: 41, **{n: 28 + n for n in range(2, 11)}, 11: 39, 12: 45, 13: 46, 14: 42, 15: 43,
+             16: 20, 17: 26, 18: 8, 19: 21, 20: 23, 21: 28, 22: 24, 23: 12, 24: 18, 25: 19,
+             26: 47, 27: 48, 28: 40, 29: 224, 30: 4, 31: 22, 32: 7, 33: 9, 34: 10, 35: 11,
+             36: 13, 37: 14, 38: 15, 39: 51, 40: 52, 41: 53, 42: 225, 43: 49, 44: 29, 45: 27,
+             46: 6, 47: 25, 48: 5, 49: 17, 50: 16, 51: 54, 52: 55, 53: 56, 54: 229, 55: 85,
+             56: 226, 57: 44, 58: 57, **{n: n - 1 for n in range(59, 69)}, 69: 83, 70: 71,
+             71: 95, 72: 96, 73: 97, 74: 86, 75: 92, 76: 93, 77: 94, 78: 87, 79: 89, 80: 90,
+             81: 91, 82: 98, 83: 99, 86: 100, 87: 68, 88: 69, 96: 88, 97: 228, 98: 84, 99: 70,
+             100: 230, 102: 74, 103: 82, 104: 75, 105: 80, 106: 79, 107: 77, 108: 81, 109: 78,
+             110: 73, 111: 76, 119: 72, 125: 227, 126: 231, 127: 101,
+             **{n: n - 79 for n in range(183, 195)}}
+
+
 @ClassInfo(**{"D-Bus Interface": APPLICATION_INTERFACE})
 class WindowActivation(QObject):
     """Expose the standard launcher protocol; KDE handles window activation."""
@@ -153,7 +167,18 @@ class Editor(QObject):
 
     def macro_changed(self):
         self._macro_dirty = True
+        self.clear_stale_error()
         self.macrosChanged.emit()
+
+    def clear_stale_error(self):
+        # A successful local edit means an earlier local error no longer applies.
+        if self._error:
+            self._error = ""
+            self.changed.emit()
+
+    @Slot()
+    def clearError(self):
+        self.clear_stale_error()
 
     @Slot()
     def readMacros(self):
@@ -204,7 +229,10 @@ class Editor(QObject):
     def addTap(self, slot, sequence):
         if hasattr(sequence, 'toString') and not isinstance(sequence, str):
             sequence = sequence.toString(QKeySequence.PortableText)
+        sequence = str(sequence or "").split(",")[0].strip()
         try:
+            if not sequence:
+                raise ValueError("Record a key or shortcut in the box next to “Add key tap” first.")
             _, mods, key, _ = service.shortcut_binding(sequence)
             keys = [224 + bit for bit in range(8) if mods & (1 << bit)] + [key]
             self.append_actions(slot, [{"kind": 2, "code": k, "down": down, "delay": 0}
@@ -237,15 +265,22 @@ class Editor(QObject):
         self._record_keys.clear()
         self._record_at = None
 
-    @Slot(int, int, bool, int)
-    def recordKey(self, slot, key, down, fixed):
+    @Slot(int, int, int, bool, int)
+    def recordKey(self, slot, key, scancode, down, fixed):
         try:
-            modifiers = {0x01000020: 225, 0x01000021: 224, 0x01000022: 227, 0x01000023: 226,
-                         0x01001103: 230}
-            code = modifiers.get(key)
+            # Record the physical key (Shift+7 is Shift then 7, not "&"); on X11
+            # and Wayland the native scan code is the evdev code + 8.
+            code = EVDEV_HID.get(scancode - 8)
+            if code is None:
+                modifiers = {0x01000020: 225, 0x01000021: 224, 0x01000022: 227, 0x01000023: 226,
+                             0x01001103: 230, 0x01000053: 227, 0x01000054: 231}
+                code = modifiers.get(key)
             if code is None:
                 sequence = QKeySequence(key).toString(QKeySequence.PortableText)
-                code = service.shortcut_binding(sequence)[2]
+                try:
+                    code = service.shortcut_binding(sequence)[2]
+                except ValueError:
+                    raise ValueError("Can't record %s; add it with “Add key” instead." % (sequence or "that key")) from None
             if (down and code in self._record_keys) or (not down and code not in self._record_keys):
                 return
             # Reserve enough room to release every recorded key on focus loss.
@@ -394,7 +429,9 @@ class Editor(QObject):
         # QKeySequence gives a portable Qt name; the service maps it to USB HID.
         sequence = QKeySequence(key | modifiers).toString(QKeySequence.PortableText)
         try:
-            return service.binding_label(service.shortcut_binding(sequence))
+            label = service.binding_label(service.shortcut_binding(sequence))
+            self.clear_stale_error()
+            return label
         except ValueError as error:
             self._error = str(error)
             self.changed.emit()
@@ -409,7 +446,9 @@ class Editor(QObject):
         if not sequence:
             return ""
         try:
-            return service.binding_label(service.shortcut_binding(sequence))
+            label = service.binding_label(service.shortcut_binding(sequence))
+            self.clear_stale_error()
+            return label
         except ValueError as error:
             self._error = str(error)
             self.changed.emit()

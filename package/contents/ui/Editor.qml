@@ -307,7 +307,18 @@ Kirigami.ApplicationWindow {
     }
 
     pageStack.initialPage: Kirigami.Page {
-        title: (window.selectedRecord && window.selectedRecord.name ? window.selectedRecord.name : qsTr("Profile %1").arg((editor.target.profile || 0) + 1)) + (window.lightingMode ? qsTr(" · Lighting") : qsTr(" · Key bindings"))
+        actions: [
+            Kirigami.Action {
+                text: window.macroMode ? qsTr("Back to Key Bindings") : qsTr("Macros")
+                icon.name: window.macroMode ? "go-previous" : "configure-shortcuts"
+                enabled: !editor.busy
+                onTriggered: {
+                    window.macroMode = !window.macroMode;
+                    if (window.macroMode && !editor.macros.length) editor.readMacros();
+                }
+            }
+        ]
+        title: window.macroMode ? qsTr("Macros · shared by every profile") : (window.selectedRecord && window.selectedRecord.name ? window.selectedRecord.name : qsTr("Profile %1").arg((editor.target.profile || 0) + 1)) + (window.lightingMode ? qsTr(" · Lighting") : qsTr(" · Key bindings"))
         ColumnLayout {
             anchors.fill: parent
             Kirigami.InlineMessage {
@@ -315,6 +326,13 @@ Kirigami.ApplicationWindow {
                 visible: editor.error.length > 0
                 text: editor.error
                 type: Kirigami.MessageType.Error
+                actions: [
+                    Kirigami.Action {
+                        text: qsTr("Dismiss")
+                        icon.name: "dialog-close"
+                        onTriggered: editor.clearError()
+                    }
+                ]
             }
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
@@ -333,14 +351,6 @@ Kirigami.ApplicationWindow {
                 onLinkActivated: link => Qt.openUrlExternally(link)
             }
             QQC2.Label { visible: editor.message.length > 0; text: editor.message }
-            QQC2.Button {
-                text: window.macroMode ? qsTr("Back to keys / lighting") : qsTr("Macros")
-                enabled: !editor.busy
-                onClicked: {
-                    window.macroMode = !window.macroMode;
-                    if (window.macroMode && !editor.macros.length) editor.readMacros();
-                }
-            }
             MacroEditor {
                 visible: window.macroMode
                 Layout.fillWidth: true

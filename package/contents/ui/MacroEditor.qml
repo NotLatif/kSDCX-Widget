@@ -143,11 +143,11 @@ ColumnLayout {
                     onActiveFocusChanged: if (!activeFocus) root.stop()
                     Keys.onPressed: function(event) {
                         event.accepted = true;
-                        if (!event.isAutoRepeat) editor.recordKey(root.slot, event.key, true, fixed.checked ? delay.value : -1);
+                        if (!event.isAutoRepeat) editor.recordKey(root.slot, event.key, event.nativeScanCode, true, fixed.checked ? delay.value : -1);
                     }
                     Keys.onReleased: function(event) {
                         event.accepted = true;
-                        if (!event.isAutoRepeat) editor.recordKey(root.slot, event.key, false, fixed.checked ? delay.value : -1);
+                        if (!event.isAutoRepeat) editor.recordKey(root.slot, event.key, event.nativeScanCode, false, fixed.checked ? delay.value : -1);
                     }
                 }
             }

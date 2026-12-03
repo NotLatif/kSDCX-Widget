@@ -46,26 +46,45 @@ class EditorMacros(unittest.TestCase):
         e = self.editor
         e.startRecording()
         with patch.object(ui.time, 'monotonic', side_effect=[1.0, 1.025, 1.080]):
-            e.recordKey(0, 0x01000021, True, -1)  # Ctrl
-            e.recordKey(0, ord('C'), True, -1)
-            e.recordKey(0, ord('C'), True, -1)  # repeat ignored
-            e.recordKey(0, ord('C'), False, -1)
+            e.recordKey(0, 0x01000021, 0, True, -1)  # Ctrl
+            e.recordKey(0, ord('C'), 0, True, -1)
+            e.recordKey(0, ord('C'), 0, True, -1)  # repeat ignored
+            e.recordKey(0, ord('C'), 0, False, -1)
         e.stopRecording(0)
         self.assertEqual([(a['code'], a['down'], a['delay']) for a in e.macros[0]],
                          [(224, True, 25), (6, True, 55), (6, False, 0), (224, False, 0)])
         self.assertFalse(e._record_keys)
         e.startRecording()
         with patch.object(ui.time, 'monotonic', side_effect=[2, 3]):
-            e.recordKey(1, ord('A'), True, 50)
-            e.recordKey(1, ord('A'), False, 50)
+            e.recordKey(1, ord('A'), 0, True, 50)
+            e.recordKey(1, ord('A'), 0, False, 50)
         self.assertEqual(e.macros[1][0]['delay'], 50)
+
+    def test_record_uses_physical_keys_and_errors_clear(self):
+        e = self.editor
+        e.startRecording()
+        # Shift+7 arrives as Key_Ampersand; the scan code (evdev + 8) says which key it was.
+        e.recordKey(0, 0x01000020, 42 + 8, True, 10)
+        e.recordKey(0, ord('&'), 8 + 8, True, 10)
+        e.recordKey(0, 0x01000053, 125 + 8, True, 10)  # left Meta (Super_L)
+        self.assertEqual(e.error, '')
+        self.assertEqual([a['code'] for a in e.macros[0]], [225, 36, 227])
+        e.stopRecording(0)
+        e.addTap(0, '')
+        self.assertIn('Record a key', e.error)
+        e.addTap(0, 'Ctrl+C')
+        self.assertEqual(e.error, '')
+        e.addTap(0, 'Shift+&')
+        self.assertTrue(e.error)
+        e.clearError()
+        self.assertEqual(e.error, '')
 
     def test_record_reserves_release_capacity(self):
         e = self.editor
         e._macros[1] = [dict(kind=2, code=4, down=True, delay=0)] * 1006
         e.startRecording()
-        e.recordKey(0, ord('A'), True, 50)
-        e.recordKey(0, ord('B'), True, 50)
+        e.recordKey(0, ord('A'), 0, True, 50)
+        e.recordKey(0, ord('B'), 0, True, 50)
         self.assertIn('capacity', e.error)
         e.stopRecording(0)
         self.assertEqual(e.macroUsed, 1008)
