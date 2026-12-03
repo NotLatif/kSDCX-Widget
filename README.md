@@ -94,7 +94,7 @@ permission per origin, so it asks for the pad once for each new port.
 - After every profile switch the firmware blinks key 1 once per profile number
   (about 1 s for profile 1, 3.6 s for profile 6) and then leaves it dark. This
   can't be turned off. The service re-sends the lighting once the blinking should
-  be over (0.6 s + 0.55 s per blink, then once more 1 s later). If key 1 still
+  be over (0.6 s + 0.55 s per blink). If key 1 still
   ends up dark, lengthen the timing with
   `sdcx-keypad option indicatorPerBlink 0.65` (or `indicatorBase`).
 - Lighting values are the vendor's: brightness and speed 0–4. Effects are Off,

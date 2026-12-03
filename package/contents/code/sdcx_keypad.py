@@ -403,9 +403,9 @@ class Daemon:
         if self.config["autoApply"] if apply is None else apply:
             self.apply(profile)
         # After the profile indicator (key 1 blinking profile+1 times) re-send the
-        # lighting, then once more a second later in case the estimate is short.
-        done = time.monotonic() + self.config["indicatorBase"] + self.config["indicatorPerBlink"] * (profile + 1)
-        self.refresh_times = [done, done + 1.0]
+        # lighting once; a second re-send makes the LEDs flicker.
+        self.refresh_times = [time.monotonic() + self.config["indicatorBase"]
+                              + self.config["indicatorPerBlink"] * (profile + 1)]
 
     def apply(self, profile: int) -> bool:
         pad = self.require_pad()
