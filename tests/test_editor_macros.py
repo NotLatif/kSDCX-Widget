@@ -1,0 +1,92 @@
+"""Editor action and recording logic, without a socket, display or HID device."""
+import unittest
+from unittest.mock import patch
+
+from test_keymaps import s
+try:
+    import sdcx_keypad_editor as ui
+    from PySide6.QtCore import QObject
+except ImportError:
+    ui = None
+
+
+@unittest.skipIf(ui is None, 'PySide6 is optional outside the editor')
+class EditorMacros(unittest.TestCase):
+    def setUp(self):
+        self.editor = ui.Editor.__new__(ui.Editor)
+        QObject.__init__(self.editor)
+        self.editor._macros = [[] for _ in range(32)]
+        self.editor._macro_names = ['M%d' % i for i in range(16)]
+        self.editor._macro_dirty = False
+        self.editor._record_keys = set()
+        self.editor._record_at = None
+        self.editor._error = ''
+
+    def test_tap_order_editing_labels_and_capacity(self):
+        e = self.editor
+        e.addTap(0, 'Ctrl+C')
+        self.assertEqual([(a['code'], a['down']) for a in e.macros[0]],
+                         [(224, True), (6, True), (6, False), (224, False)])
+        self.assertEqual(e.actionLabel(e.macros[0][0]), 'Press Ctrl')
+        e.macroDelay(0, 0, 123)
+        e.moveAction(0, 0, 1)
+        self.assertEqual(e.macros[0][1]['delay'], 123)
+        e.removeAction(0, 1)
+        e.renameMacro(0, 'Copy')
+        self.assertTrue(e.macroDirty)
+        self.assertEqual(e.macroNames[0], 'Copy')
+        for code, label in ((255, 'Scroll Left'), (1, 'Scroll Right')):
+            self.assertEqual(e.actionLabel(dict(kind=5, code=code)), label)
+        e._macros[1] = [dict(kind=2, code=4, down=True, delay=0)] * 1005
+        e.addTap(0, 'A')
+        self.assertEqual(e.macroUsed, 1008)
+        self.assertIn('capacity', e.error)
+
+    def test_record_timing_modifiers_repeat_and_stop_releases(self):
+        e = self.editor
+        e.startRecording()
+        with patch.object(ui.time, 'monotonic', side_effect=[1.0, 1.025, 1.080]):
+            e.recordKey(0, 0x01000021, True, -1)  # Ctrl
+            e.recordKey(0, ord('C'), True, -1)
+            e.recordKey(0, ord('C'), True, -1)  # repeat ignored
+            e.recordKey(0, ord('C'), False, -1)
+        e.stopRecording(0)
+        self.assertEqual([(a['code'], a['down'], a['delay']) for a in e.macros[0]],
+                         [(224, True, 25), (6, True, 55), (6, False, 0), (224, False, 0)])
+        self.assertFalse(e._record_keys)
+        e.startRecording()
+        with patch.object(ui.time, 'monotonic', side_effect=[2, 3]):
+            e.recordKey(1, ord('A'), True, 50)
+            e.recordKey(1, ord('A'), False, 50)
+        self.assertEqual(e.macros[1][0]['delay'], 50)
+
+    def test_record_reserves_release_capacity(self):
+        e = self.editor
+        e._macros[1] = [dict(kind=2, code=4, down=True, delay=0)] * 1006
+        e.startRecording()
+        e.recordKey(0, ord('A'), True, 50)
+        e.recordKey(0, ord('B'), True, 50)
+        self.assertIn('capacity', e.error)
+        e.stopRecording(0)
+        self.assertEqual(e.macroUsed, 1008)
+        self.assertEqual([(a['code'], a['down']) for a in e.macros[0]], [(4, True), (4, False)])
+
+    def test_received_macros_refresh_after_import_and_poll_preserves_edits(self):
+        e = self.editor
+        e._state, e._data = {}, []
+        e._message = ''
+        e.addTap(0, 'A')
+        self.assertTrue(e.macroDirty)
+        # Ordinary status polling must never replace a local edit.
+        e.received((dict(ok=True, status=dict(macroNames=e.macroNames)), False))
+        self.assertTrue(e.macroDirty)
+        self.assertEqual(len(e.macros[0]), 2)
+        imported = [[] for _ in range(32)]
+        imported[3] = [dict(kind=2, code=6, down=True, delay=0)]
+        e.received((dict(ok=True, status=dict(macros=imported, macroNames=e.macroNames)), False))
+        self.assertFalse(e.macroDirty)
+        self.assertEqual(e.macros, imported)
+        e.renameMacro(3, 'C')
+        e.received((dict(ok=False, error='Write failed', status={}), False))
+        self.assertTrue(e.macroDirty)
+        self.assertEqual(e.macroNames[3], 'C')

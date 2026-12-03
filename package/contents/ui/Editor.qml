@@ -87,6 +87,7 @@ Kirigami.ApplicationWindow {
     }
     property int rotation: initialRotation
     property bool lightingMode: false
+    property bool macroMode: false
     readonly property var selectedRecord: editor.target.app
         ? apps.find(function(a) { return a.id === editor.target.app; })
         : profiles.find(function(p) { return p.index === editor.target.profile; })
@@ -146,8 +147,8 @@ Kirigami.ApplicationWindow {
     property var apps: []
     property var expandedApps: ({})
     readonly property bool available: keymapLength > 0 && editor.keymap.length === keymapLength
-    readonly property var kinds: ["shortcut", "media", "mouse", "wheel", "system", "profile_switch", "disabled", "unknown"]
-    readonly property var kindNames: [qsTr("Shortcut"), qsTr("Media"), qsTr("Mouse button"), qsTr("Mouse wheel"), qsTr("System"), qsTr("Profile switch"), qsTr("Nothing"), qsTr("Existing binding (read only)")]
+    readonly property var kinds: ["shortcut", "macro", "media", "mouse", "wheel", "system", "profile_switch", "disabled", "unknown"]
+    readonly property var kindNames: [qsTr("Shortcut"), qsTr("Macro"), qsTr("Media"), qsTr("Mouse button"), qsTr("Mouse wheel"), qsTr("System"), qsTr("Profile switch"), qsTr("Nothing"), qsTr("Existing binding (read only)")]
     readonly property var choices: editor.choices[kind] || (kind === "wheel" ? ["up", "down"] : [])
     readonly property bool hasExit: editor.keymap.length !== keymapLength || info.nextShortcut === undefined || editor.hasExit(selectedSlot, kind, value)
     readonly property var targets: {
@@ -155,6 +156,14 @@ Kirigami.ApplicationWindow {
         profiles.forEach(function(p) { if (window.lightingMode ? (p.hasLight || p.hasKeys) : p.hasKeymap) result.push({name: qsTr("Profile %1").arg(p.index + 1), target: {profile: p.index}}); });
         apps.forEach(function(a) { if (window.lightingMode ? (a.hasLight || a.hasKeys) : a.hasKeymap) result.push({name: a.name, target: {app: a.id}}); });
         return result;
+    }
+    readonly property var macroChoice: {
+        try { return kind === "macro" ? JSON.parse(value) : {index: 0, mode: 0, count: 1}; }
+        catch (e) { return {index: 0, mode: 0, count: 1}; }
+    }
+    function setMacroChoice(index, mode, count) {
+        value = JSON.stringify({index: index, mode: mode, count: count});
+        dirty = true;
     }
     function revert() {
         var binding = editor.binding(selectedSlot);
@@ -249,7 +258,7 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 visible: true
                 type: Kirigami.MessageType.Warning
-                text: qsTr("<b>Everything currently saved for %1 will be lost</b> and replaced by this export: profile keymaps (written to the pad), profile lighting, all apps and Default, the profile cycle and the app slot.").arg(device.name || device.id)
+                text: qsTr("<b>Everything currently saved for %1 will be lost</b> and replaced by this export: profile keymaps (written to the pad), profile lighting, all apps and Default, the profile cycle, the app slot, and shared macros when included in the export.").arg(device.name || device.id)
             }
             QQC2.Label {
                 Layout.fillWidth: true
@@ -324,7 +333,21 @@ Kirigami.ApplicationWindow {
                 onLinkActivated: link => Qt.openUrlExternally(link)
             }
             QQC2.Label { visible: editor.message.length > 0; text: editor.message }
+            QQC2.Button {
+                text: window.macroMode ? qsTr("Back to keys / lighting") : qsTr("Macros")
+                enabled: !editor.busy
+                onClicked: {
+                    window.macroMode = !window.macroMode;
+                    if (window.macroMode && !editor.macros.length) editor.readMacros();
+                }
+            }
+            MacroEditor {
+                visible: window.macroMode
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
             RowLayout {
+                visible: !window.macroMode
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: Kirigami.Units.largeSpacing
@@ -564,7 +587,7 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         opacity: 0.7
-                        text: qsTr("Back up or restore everything from File → Export All / Import. Macros are preserved as references; their shared storage is not edited or backed up.")
+                        text: qsTr("Back up or restore everything from File → Export All / Import. Shared macro definitions and names are included in Export All.")
                     }
                 }
                 Kirigami.Separator { Layout.fillHeight: true }
@@ -625,10 +648,30 @@ Kirigami.ApplicationWindow {
                         currentIndex: kinds.indexOf(kind)
                         onActivated: function(index) {
                             window.kind = kinds[index];
-                            window.value = kind === "shortcut" ? "" : choices.length ? choices[0] : "";
+                            window.value = kind === "macro" ? JSON.stringify({index: 0, mode: 0, count: 1}) : kind === "shortcut" ? "" : choices.length ? choices[0] : "";
                             shortcut.text = window.value;
                             window.dirty = true;
                         }
+                    }
+                    QQC2.ComboBox {
+                        Layout.fillWidth: true
+                        visible: kind === "macro"
+                        model: (info.macroNames || []).map(function(name, i) { return "M" + i + " · " + name; })
+                        currentIndex: window.macroChoice.index
+                        onActivated: function(index) { window.setMacroChoice(index, window.macroChoice.mode, window.macroChoice.count); }
+                    }
+                    QQC2.ComboBox {
+                        Layout.fillWidth: true
+                        visible: kind === "macro"
+                        model: [qsTr("Play N times"), qsTr("Repeat while held"), qsTr("Repeat until any key"), qsTr("Repeat until pressed again")]
+                        currentIndex: window.macroChoice.mode
+                        onActivated: function(index) { window.setMacroChoice(window.macroChoice.index, index, window.macroChoice.count); }
+                    }
+                    QQC2.SpinBox {
+                        visible: kind === "macro" && window.macroChoice.mode === 0
+                        from: 1; to: 255; editable: true
+                        value: window.macroChoice.count
+                        onValueModified: window.setMacroChoice(window.macroChoice.index, window.macroChoice.mode, value)
                     }
                     // KDE's shortcut recorder, as in System Settings. Conflicts with global
                     // shortcuts are expected here (a pad key may send one on purpose).
@@ -668,7 +711,7 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         visible: kind === "unknown"
-                        text: qsTr("This binding is preserved. Choose another type to replace it. Macro editing is deferred.")
+                        text: qsTr("This binding is preserved. Choose another type to replace it.")
                     }
                     Kirigami.InlineMessage {
                         Layout.fillWidth: true

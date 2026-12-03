@@ -23,9 +23,28 @@ class Pad:
         self.maps = [[0x13, 0, 0, 0] * self.device.slots for _ in range(count)]
         self.lighting = [1, 0, 1, 4, 2, 0, 0, 0, 0, 0, 255]
         self.colours = [255] * self.device.rgb_len
+        self.macro_data = bytearray(s.encode_macros([[] for _ in range(32)]))
         self.log = []
         self.reject = False
         self.ignore_switch = False
+
+    macro_area = s.Keypad.macro_area
+    set_macro_area = s.Keypad.set_macro_area
+
+    def command(self, *packet, reply=None):
+        command = packet[0]
+        if command in (0x0F, 0x5A):
+            raise AssertionError("Forbidden device command")
+        offset = packet[2] | packet[3] << 8
+        length = packet[1]
+        self.log.append(("macro", packet))
+        if command == 0x0C:
+            return bytes([0xAA, command] + [0xEE] * 6) + self.macro_data[offset:offset + length]
+        if command == 0x0D:
+            if not self.reject:
+                self.macro_data[offset:offset + length] = bytes(packet[4:])
+            return bytes(64)
+        raise AssertionError("Unexpected device command")
 
     def config(self):
         return {'profile': self.profile, 'firmware': 106, 'count': self.count}
@@ -289,11 +308,20 @@ class ProtocolPad(s.Keypad):
         self.writes = dict.fromkeys(s.DEFAULTS['writes'], 0)
         self.data = [n % 256 for n in range(device.keymap_len)]
         self.colours = [n % 256 for n in range(device.rgb_len)]
+        self.macro_data = bytearray(s.encode_macros([[] for _ in range(32)]))
         self.packets = []
 
     def command(self, *packet, reply=None):
         self.packets.append((packet, reply))
         command = packet[0]
+        if command in (0x0F, 0x5A):
+            raise AssertionError("Forbidden device command")
+        if command in (0x0C, 0x0D):
+            offset = packet[2] | packet[3] << 8
+            if command == 0x0C:
+                return bytes([0xAA, command] + [0xEE] * 6) + self.macro_data[offset:offset + packet[1]]
+            self.macro_data[offset:offset + packet[1]] = bytes(packet[4:])
+            return bytes(64)
         if command in (8, 19):
             offset = packet[2] | packet[3] << 8
             source = self.data if command == 8 else self.colours

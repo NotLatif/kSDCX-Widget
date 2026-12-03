@@ -2,10 +2,12 @@
 """Standalone native keymap editor. Only this process requires PySide6."""
 from pathlib import Path
 import argparse
+import copy
 import json
 import os
 import shlex
 import sys
+import time
 
 # Resolve the installed launcher symlink, including when started with python -I.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -86,12 +88,18 @@ class SocketWorker(QObject):
 class Editor(QObject):
     changed = Signal()
     mapChanged = Signal()
+    macrosChanged = Signal()
     send = Signal(object)
 
     def __init__(self, target):
         super().__init__()
         self._state = {}
         self._target = target
+        self._macros = []
+        self._macro_names = []
+        self._macro_dirty = False
+        self._record_keys = set()
+        self._record_at = None
         self._data = []
         self._busy = False
         self._polling = False
@@ -125,7 +133,145 @@ class Editor(QObject):
 
     @Property('QStringList', notify=mapChanged)
     def labels(self):
-        return [service.binding_label(self._data[i:i + 4]) for i in range(0, len(self._data), 4)]
+        return [service.binding_label(self._data[i:i + 4], self._state.get("macroNames")) for i in range(0, len(self._data), 4)]
+
+    @Property('QVariantList', notify=macrosChanged)
+    def macros(self):
+        return self._macros
+
+    @Property('QStringList', notify=macrosChanged)
+    def macroNames(self):
+        return self._macro_names or self._state.get("macroNames", ["M%d" % i for i in range(16)])
+
+    @Property(bool, notify=macrosChanged)
+    def macroDirty(self):
+        return self._macro_dirty
+
+    @Property(int, notify=macrosChanged)
+    def macroUsed(self):
+        return sum(len(actions) for actions in self._macros)
+
+    def macro_changed(self):
+        self._macro_dirty = True
+        self.macrosChanged.emit()
+
+    @Slot()
+    def readMacros(self):
+        self.request({"op": "macro_read"})
+
+    @Slot()
+    def applyMacros(self):
+        if self._macros:
+            self.request({"op": "macro_write", "macros": self._macros, "names": self._macro_names})
+
+    @Slot(int, str)
+    def renameMacro(self, index, name):
+        if self._macros and 0 <= index < 16:
+            self._macro_names[index] = name
+            self.macro_changed()
+
+    @Slot(int, int, int)
+    def macroDelay(self, slot, row, delay):
+        self._macros[slot][row]["delay"] = delay
+        self.macro_changed()
+
+    @Slot(int, int, int)
+    def moveAction(self, slot, row, delta):
+        actions = self._macros[slot]
+        if 0 <= row + delta < len(actions):
+            actions.insert(row + delta, actions.pop(row))
+            self.macro_changed()
+
+    @Slot(int, int)
+    def removeAction(self, slot, row):
+        self._macros[slot].pop(row)
+        self.macro_changed()
+
+    def append_actions(self, slot, actions):
+        if not self._macros:
+            return
+        try:
+            proposed = copy.deepcopy(self._macros)
+            proposed[slot].extend(actions)
+            service.encode_macros(proposed)
+            self._macros = proposed
+            self.macro_changed()
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+
+    @Slot(int, 'QVariant')
+    def addTap(self, slot, sequence):
+        if hasattr(sequence, 'toString') and not isinstance(sequence, str):
+            sequence = sequence.toString(QKeySequence.PortableText)
+        try:
+            _, mods, key, _ = service.shortcut_binding(sequence)
+            keys = [224 + bit for bit in range(8) if mods & (1 << bit)] + [key]
+            self.append_actions(slot, [{"kind": 2, "code": k, "down": down, "delay": 0}
+                                       for down, usages in ((True, keys), (False, keys[::-1])) for k in usages])
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+
+    @Slot(int, int, int, bool)
+    def addAction(self, slot, kind, code, down):
+        self.append_actions(slot, [{"kind": kind, "code": code, "down": down, "delay": 0}])
+
+    @Slot('QVariantMap', result=str)
+    def actionLabel(self, action):
+        kind, code = action.get("kind"), action.get("code")
+        if kind == 2:
+            names = {224 + bit: name for bit, name in enumerate(service.HID_MODS)}
+            name = names.get(code, service.HID_NAMES.get(code, "HID %s" % code))
+        elif kind == 3:
+            name = {1: "Left", 2: "Right", 4: "Middle", 8: "Forward", 16: "Back"}.get(code, str(code)) + " mouse button"
+        elif kind in (4, 5):
+            return ({(4, 1): "Wheel up", (4, 255): "Wheel down",
+                     (5, 255): "Scroll Left", (5, 1): "Scroll Right"}.get((kind, code), "Wheel %s" % code))
+        else:
+            name = "kind %s / code %s" % (kind, code)
+        return ("Press " if action.get("down") else "Release ") + name
+
+    @Slot()
+    def startRecording(self):
+        self._record_keys.clear()
+        self._record_at = None
+
+    @Slot(int, int, bool, int)
+    def recordKey(self, slot, key, down, fixed):
+        try:
+            modifiers = {0x01000020: 225, 0x01000021: 224, 0x01000022: 227, 0x01000023: 226,
+                         0x01001103: 230}
+            code = modifiers.get(key)
+            if code is None:
+                sequence = QKeySequence(key).toString(QKeySequence.PortableText)
+                code = service.shortcut_binding(sequence)[2]
+            if (down and code in self._record_keys) or (not down and code not in self._record_keys):
+                return
+            # Reserve enough room to release every recorded key on focus loss.
+            needed = 1 + len(self._record_keys) + (1 if down else -1)
+            if self.macroUsed + needed > service.MACRO_CAPACITY:
+                raise ValueError("Macro capacity exceeded (1008 actions, including pending releases).")
+            now = time.monotonic()
+            if self._record_at is not None and self._macros[slot]:
+                self._macros[slot][-1]["delay"] = fixed if fixed >= 0 else min(65535, round((now - self._record_at) * 1000))
+            self.append_actions(slot, [{"kind": 2, "code": code, "down": down, "delay": 0}])
+            self._record_at = now
+            if down:
+                self._record_keys.add(code)
+            else:
+                self._record_keys.discard(code)
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+
+    @Slot(int)
+    def stopRecording(self, slot):
+        if self._record_keys:
+            self.append_actions(slot, [{"kind": 2, "code": code, "down": False, "delay": 0}
+                                       for code in sorted(self._record_keys, reverse=True)])
+        self._record_keys.clear()
+        self._record_at = None
 
     @Property(bool, notify=changed)
     def busy(self):
@@ -141,7 +287,9 @@ class Editor(QObject):
 
     @Property('QVariantMap', constant=True)
     def choices(self):
-        return {"media": list(service.MEDIA), "mouse": list(service.MOUSE), "system": list(service.SYSTEM)}
+        return {"keys": list(service.HID_KEYS) + list(service.HID_MODS),
+                "usages": list(service.HID_KEYS.values()) + list(range(224, 232)),
+                "media": list(service.MEDIA), "mouse": list(service.MOUSE), "system": list(service.SYSTEM)}
 
     def request(self, request, read_map=False):
         if self._busy:
@@ -166,9 +314,18 @@ class Editor(QObject):
             if previous_device and previous_device != device.get("id"):
                 self._target = {"profile": self._state.get("profile") or 0}
                 self._data = []
+                self._macros, self._macro_names = [], []
+                self._macro_dirty = False
+                self.macrosChanged.emit()
                 self.mapChanged.emit()
                 read_map = False
                 QTimer.singleShot(0, lambda: self.select(dict(self._target)))
+        if reply.get("ok") and "macros" in self._state:
+            self._macros = self._state.pop("macros") or []
+            self._macro_names = list(self._state["macroNames"])
+            self._macro_dirty = False
+            self.macrosChanged.emit()
+            self.mapChanged.emit()
         if not reply.get("ok"):
             self._error = reply.get("error", "Request failed")
         elif read_map:
@@ -265,10 +422,12 @@ class Editor(QObject):
             return {"kind": "disabled", "value": ""}
         typ = data[0]
         kind = {0x20: "shortcut", 0x30: "media", 0x10: "mouse", 0x40: "system",
-                0x70: "wheel", 0x13: "disabled"}.get(typ, "unknown")
+                0x70: "wheel", 0x60: "macro", 0x13: "disabled"}.get(typ, "unknown")
         if data == service.PROFILE_SWITCH:
             kind = "profile_switch"
         value = service.binding_label(data)
+        if kind == "macro":
+            value = json.dumps({"index": data[1], "count": data[2], "mode": data[3]})
         if kind == "wheel":
             value = "up" if data[1] == 1 else "down"
         return {"kind": kind, "value": value}

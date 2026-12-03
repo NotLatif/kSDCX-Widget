@@ -94,8 +94,11 @@ DEFAULTS = {
     "appDebounceMs": 700,      # window must keep focus this long before switching
     "lastProfile": None,       # last profile picked by the user (fallback)
     "keymaps": {},            # verified profile keymaps, never transient app maps
-    "writes": {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0},
+    "writes": {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0, "macro": 0},
     "writesSince": "",
+    "macroArea": None,
+    "macros": None,
+    "macroNames": ["M%d" % i for i in range(16)],
     "slotBackups": {},         # "5": keymap the slot profile had before app keymaps replaced it
 }
 GLOBAL_FIELDS = {"nextShortcut", "prevShortcut", "preferredDevice", "pollMs", "appsEnabled", "version"}
@@ -140,6 +143,90 @@ class DeviceError(Exception):
     pass
 
 
+# Macros are shared by every firmware profile. Keep all 32 offsets when editing
+# the 16 vendor-visible slots, including unknown action kinds and usages.
+MACRO_SIZE = 4096
+MACRO_CAPACITY = 1008
+
+
+def decode_macros(area) -> list:
+    if not isinstance(area, (bytes, bytearray)) or len(area) != MACRO_SIZE:
+        raise ValueError("A macro area must contain 4096 bytes.")
+    macros = []
+    for slot in range(32):
+        offset = int.from_bytes(area[2 * slot:2 * slot + 2], "little")
+        actions = []
+        if 64 <= offset <= MACRO_SIZE - 4:
+            for at in range(offset, MACRO_SIZE - 3, 4):
+                lo, hi, flags, code = area[at:at + 4]
+                if flags == 0:
+                    break
+                actions.append({"delay": lo | hi << 8, "kind": flags & 63,
+                                "down": bool(flags & 64), "code": code})
+                if flags & 128:
+                    break
+        macros.append(actions)
+    return macros
+
+
+def encode_macros(macros) -> bytes:
+    if not isinstance(macros, list) or len(macros) not in (16, 32):
+        raise ValueError("Give 16 or 32 macro action lists.")
+    area = bytearray([255] * 64 + [0] * 4032)
+    offset = 64
+    for slot, actions in enumerate(macros):
+        if not isinstance(actions, list):
+            raise ValueError("A macro must be an action list.")
+        if offset + 4 * len(actions) > MACRO_SIZE:
+            raise ValueError("Macro capacity exceeded (1008 actions).")
+        if actions:
+            area[slot * 2:slot * 2 + 2] = offset.to_bytes(2, "little")
+        for index, action in enumerate(actions):
+            if not isinstance(action, dict):
+                raise ValueError("An action must be an object.")
+            for field, maximum in (("delay", 65535), ("kind", 63), ("code", 255)):
+                value = action.get(field)
+                if type(value) is not int or not 0 <= value <= maximum:
+                    raise ValueError("Invalid action %s (0-%d)." % (field, maximum))
+            if type(action.get("down")) is not bool:
+                raise ValueError("Action down must be true or false.")
+            flags = action["kind"] | (64 if action["down"] else 0) | (128 if index == len(actions) - 1 else 0)
+            if flags == 0:
+                raise ValueError("An intermediate action cannot have zero flags.")
+            area[offset:offset + 4] = bytes([action["delay"] & 255, action["delay"] >> 8, flags, action["code"]])
+            offset += 4
+    return bytes(area)
+
+
+def macro_area(config) -> bytes | None:
+    raw = config.get("macroArea")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("macroArea must be hexadecimal text.")
+    try:
+        area = bytes.fromhex(raw)
+    except ValueError:
+        raise ValueError("Invalid macroArea hexadecimal text.")
+    decode_macros(area)
+    return area
+
+
+def macro_names(config) -> list:
+    names = config.get("macroNames", ["M%d" % i for i in range(16)])
+    if not isinstance(names, list) or len(names) != 16 or any(not isinstance(n, str) or not n.strip() or len(n) > 100 for n in names):
+        raise ValueError("Give 16 non-empty macro names (up to 100 characters).")
+    return list(names)
+
+
+def validate_archive_macros(document):
+    config = document.get("config")
+    if not isinstance(config, dict):
+        raise ValueError("The export has no settings.")
+    macro_area(config)
+    macro_names(config)
+
+
 # --------------------------------------------------------------------------- export archives
 
 ARCHIVE_LIMIT = 8 * 1024 * 1024
@@ -147,6 +234,7 @@ ARCHIVE_LIMIT = 8 * 1024 * 1024
 
 def write_archive(document: dict) -> bytes:
     """A .tar.gz with manifest.json, config.json and device.json."""
+    validate_archive_macros(document)
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
         members = {"manifest.json": {k: v for k, v in document.items() if k not in ("config", "deviceInfo")},
@@ -180,7 +268,9 @@ def read_archive(data: bytes) -> dict:
         raise ValueError("Not a keypad export archive: %s" % error)
     if not isinstance(manifest, dict):
         raise ValueError("The archive's manifest is not valid.")
-    return dict(manifest, config=config, deviceInfo=info)
+    document = dict(manifest, config=config, deviceInfo=info)
+    validate_archive_macros(document)
+    return document
 
 
 # --------------------------------------------------------------------------- device
@@ -231,7 +321,7 @@ class Keypad:
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.notified = False
         self.foreign_at = 0.0     # last time we saw a reply we did not ask for
-        self.writes = {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0}   # since last collected
+        self.writes = {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0, "macro": 0}   # since last collected
 
     def close(self) -> None:
         if self.fd is not None:
@@ -353,6 +443,26 @@ class Keypad:
             data += list(r[8:64])
         return data[:self.device.keymap_len]
 
+    def macro_area(self) -> bytes:
+        area = bytearray()
+        for offset in range(0, MACRO_SIZE, 56):
+            length = min(56, MACRO_SIZE - offset)
+            reply = self.command(0x0C, length, offset & 255, offset >> 8)
+            # Same report prefix as keymap(): vendor reply.slice(8).
+            if len(reply) < 8 + length:
+                raise DeviceError("Incomplete macro reply; cache not updated.")
+            area.extend(reply[8:8 + length])
+        return bytes(area)
+
+    def set_macro_area(self, area: bytes) -> None:
+        decode_macros(area)
+        self.writes["macro"] += 1
+        for offset in range(0, MACRO_SIZE, 59):
+            chunk = area[offset:offset + 59]
+            self.command(0x0D, len(chunk), offset & 255, offset >> 8, *chunk)
+        if self.macro_area() != area:
+            raise DeviceError("Macros did not verify after writing; read them again before retrying.")
+
     def set_key(self, slot: int, binding: list[int]) -> None:
         slot = clamp(slot, 0, self.device.slots - 1)
         if not valid_bytes(binding, 4):
@@ -434,6 +544,14 @@ def shortcut_binding(sequence: str) -> list[int]:
 
 
 def encode_binding(kind: str, value=None) -> list[int]:
+    if kind == "macro":
+        try:
+            choice = json.loads(value) if isinstance(value, str) else value
+            binding = [0x60, choice["index"], choice.get("count", 1), choice.get("mode", 0)]
+            validate_binding(binding)
+            return binding
+        except (TypeError, KeyError, ValueError):
+            raise ValueError("Choose a macro (0-15), loop mode (0-3), and count (1-255).")
     if kind == "shortcut":
         return shortcut_binding(str(value))
     if kind == "profile_switch":
@@ -456,7 +574,8 @@ def validate_binding(data) -> None:
     if not valid_bytes(data, 4):
         raise ValueError("A binding must contain four bytes.")
     typ, a, b, c = data
-    valid = (typ == 0x20 and b in HID_NAMES and c == 0
+    valid = (typ == 0x60 and 0 <= a < 16 and c in (0, 1, 2, 3) and (c != 0 or 1 <= b <= 255)
+             or typ == 0x20 and b in HID_NAMES and c == 0
              or typ == 0x30 and (a | b << 8) in MEDIA.values() and c == 0
              or typ == 0x10 and a in MOUSE.values() and b == c == 0
              or typ == 0x40 and a in SYSTEM.values() and b == c == 0
@@ -466,7 +585,7 @@ def validate_binding(data) -> None:
         raise ValueError("Unsupported binding; existing unknown bindings can be copied or backed up unchanged.")
 
 
-def binding_label(data: list[int]) -> str:
+def binding_label(data: list[int], names=None) -> str:
     typ, a, b, c = data
     if typ == 0x20 and b in HID_NAMES and c == 0:
         return "+".join([k for k, v in HID_MODS.items() if a & v] + [HID_NAMES[b]])
@@ -475,7 +594,12 @@ def binding_label(data: list[int]) -> str:
     if typ == 0x13:
         return "Nothing"
     if typ == 0x60:
-        return "M%d" % a
+        name = names[a] if names and a < len(names) else "M%d" % a
+        prefix = "M%d" % a
+        if name != prefix:
+            prefix += " · " + name
+        return prefix + ({0: " ×%d" % b, 1: " (while held)", 2: " (until any key)",
+                          3: " (until pressed again)"}.get(c, " (mode %d)" % c))
     if typ == 0x70 and a in (1, 255):
         return "Wheel " + ("up" if a == 1 else "down")
     for tag, table in ((0x30, MEDIA), (0x10, MOUSE), (0x40, SYSTEM)):
@@ -701,6 +825,9 @@ class Daemon:
         config["lastCount"] = clamp(config["lastCount"], 1, 16)
         if not config.get("writesSince"):
             config["writesSince"] = time.strftime("%Y-%m-%d")
+        area = macro_area(config)
+        config["macros"] = decode_macros(area) if area is not None else None
+        config["macroNames"] = macro_names(config)
         return config
 
     @property
@@ -1194,6 +1321,32 @@ class Daemon:
             raise DeviceError("Another program is using the keypad: %s." % self.foreign)
         return pad
 
+    def read_macros(self) -> None:
+        area = self.editable_pad().macro_area()
+        self.config.update(macroArea=area.hex(), macros=decode_macros(area))
+        self.save_config()
+
+    def write_macros(self, area: bytes, names=None) -> None:
+        decode_macros(area)
+        names = macro_names({"macroNames": names}) if names is not None else macro_names(self.config)
+        pad = self.editable_pad()
+        old = pad.macro_area()
+        if old != area:
+            folder = self.device_folder / "backups"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / ("macros-%d.bin" % time.time_ns())
+            path.write_bytes(old)
+            # A failed verification must not leave the previous cached area looking current.
+            self.config.update(macroArea=None, macros=None)
+            self.save_config()
+            try:
+                pad.set_macro_area(area)
+            finally:
+                self.collect_writes(force=True)
+        self.config.update(macroArea=area.hex(), macros=decode_macros(area), macroNames=names)
+        self.save_config()
+        self.event = "Saved shared macros."
+
     def cache_keymap(self) -> None:
         if self.pad and self.profile is not None and self.app is None:
             # The app slot may still contain the last app after leaving it.
@@ -1332,9 +1485,11 @@ class Daemon:
                 self.apply()
 
     def export_document(self, read_pad: bool = True) -> dict:
-        """Everything this device has: profile keymaps and lighting, apps, cycle and slot."""
+        """Everything this device has: keymaps, lighting, shared macros, apps and cycle."""
         if read_pad:
             self.read_missing_keymaps()
+            if self.pad and not self.paused:
+                self.read_macros()
         metadata_path = self.device_folder / "device.json"
         try:
             metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
@@ -1358,7 +1513,7 @@ class Daemon:
         return path
 
     def import_all(self, document: dict) -> None:
-        """Replace this device's data with an export. Profile keymaps are written to the pad."""
+        """Replace this device's data with an export, writing keymaps and included macros."""
         if not isinstance(document, dict) or document.get("format") != EXPORT_FORMAT or document.get("version") != 1:
             raise ValueError("Not a supported keypad export.")
         if document.get("device") != self.device.id:
@@ -1373,7 +1528,9 @@ class Daemon:
             for key in entries:
                 if not str(key).isdigit() or int(key) >= self.count:
                     raise ValueError("The export has profile %s; this pad has %d profiles." % (key, self.count))
+        validate_archive_macros(document)
         cleaned = self.clean_config(stored, self.device)
+        imported_area = macro_area(stored)
         # Each profile gets its own keymap back (a slot backup is the profile's own map).
         targets = {}
         for profile in range(self.count):
@@ -1382,11 +1539,18 @@ class Daemon:
             if data:
                 targets[profile] = list(data)
         pad = None
-        if targets:
+        if targets or imported_area is not None:
             if not self.pad or self.paused:
-                raise DeviceError("Connect the keypad (and resume the service) to import: profile keymaps are written to it.")
+                raise DeviceError("Connect the keypad (and resume the service) to import keymaps and macros.")
             pad = self.editable_pad()
+        if self.pad and not self.paused:
+            self.read_macros()
+        if imported_area is None:
+            for field in ("macroArea", "macros", "macroNames"):
+                cleaned[field] = self.config.get(field)
         self.backup_before_import()
+        if imported_area is not None:
+            self.write_macros(imported_area, cleaned["macroNames"])
         self.app, self.pending, self.suspended_key, self.slot_keymap = None, None, None, None
         for profile, data in targets.items():
             pad.set_profile(profile)
@@ -1535,6 +1699,7 @@ class Daemon:
             "appDebounceMs": self.config["appDebounceMs"],
             "lastProfile": self.config["lastProfile"],
             "window": self.window, "rulesPaused": self.window_key is not None and self.window_key == self.suspended_key,
+            "macroNames": macro_names(self.config),
             "writes": self.writes_total(), "writesSince": self.config["writesSince"],
             "slotBackups": sorted(int(k) for k in self.config["slotBackups"]),
             "foreign": self.foreign, "warning": self.warning,
@@ -1554,6 +1719,31 @@ class Daemon:
             self.use_device(request["id"])
         elif op == "status":
             pass
+        elif op in ("macro_get", "macro_read"):
+            if op == "macro_read" or self.config.get("macros") is None:
+                self.read_macros()
+            result = self.status()
+            result.update(macros=self.config["macros"], macroArea=self.config["macroArea"])
+            return result
+        elif op == "macro_write":
+            self.write_macros(encode_macros(request["macros"]), request.get("names"))
+            return self.handle({"op": "macro_get"})
+        elif op in ("macro_set", "macro_clear", "macro_rename"):
+            index = clamp(request["index"], 0, 15)
+            if op == "macro_rename":
+                names = macro_names(self.config)
+                names[index] = request["name"]
+                self.config["macroNames"] = macro_names({"macroNames": names})
+                self.save_config()
+                result = self.status()
+                result["macros"] = self.config.get("macros")
+                return result
+            else:
+                self.read_macros()
+                macros = json.loads(json.dumps(self.config["macros"]))
+                macros[index] = [] if op == "macro_clear" else request["actions"]
+                self.write_macros(encode_macros(macros))
+            return self.handle({"op": "macro_get"})
         elif op == "keymap_get":
             data = self.keymap_get(request)
             result = self.status()
@@ -1578,6 +1768,9 @@ class Daemon:
             return result
         elif op == "import_all":
             self.import_all(request["export"])
+            result = self.status()
+            result["macros"] = self.config.get("macros")
+            return result
         elif op == "keymap_read":
             # Explicitly read any profile, including profiles outside the cycle.
             chosen = clamp(request["profile"], 0, self.count - 1)
@@ -2063,8 +2256,8 @@ def human(status: dict) -> str:
             lines.append("  %s%s [%s] %s%s" % ("* " if a["active"] else "  ", a["name"], a["id"], " + ".join(cond),
                                               "" if a["enabled"] else " (disabled)"))
     w = status.get("writes") or {}
-    lines.append("Writes since %s: key %d, keymap %d, lighting %d, key colours %d, profile %d" % (
-        status.get("writesSince", "?"), w.get("key", 0), w.get("keymap", 0), w.get("light", 0), w.get("rgb", 0), w.get("profile", 0)))
+    lines.append("Writes since %s: key %d, keymap %d, lighting %d, key colours %d, profile %d, macros %d" % (
+        status.get("writesSince", "?"), w.get("key", 0), w.get("keymap", 0), w.get("light", 0), w.get("rgb", 0), w.get("profile", 0), w.get("macro", 0)))
     if status["event"]:
         lines.append(status["event"])
     return "\n".join(lines)
@@ -2156,6 +2349,11 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--wheel", choices=("up", "down"))
     group.add_argument("--disabled", action="store_true")
     group.add_argument("--profile-switch", action="store_true")
+    p = sub.add_parser("macro", help="edit shared macros (zero-based slots M0-M15)")
+    p.add_argument("action", choices=("list", "show", "set", "clear", "rename"))
+    p.add_argument("index", type=int, nargs="?")
+    p.add_argument("value", nargs="?", help="JSON action-list file for set; name for rename")
+    p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     p = sub.add_parser("keymap", help="read, copy, export or import keymaps")
     p.add_argument("action", choices=("get", "read", "copy", "export", "import"))
     p.add_argument("--profile", type=int)
@@ -2282,6 +2480,23 @@ def main(argv: list[str] | None = None) -> int:
                                     "binding": encode_binding(kind, getattr(args, kind))})
         except ValueError as error:
             parser.error(str(error))
+    elif cmd == "macro":
+        if args.action != "list" and args.index is None:
+            parser.error("macro %s needs a slot (0-15)" % args.action)
+        if args.index is not None and not 0 <= args.index < 16:
+            parser.error("macro slot must be 0-15")
+        request = {"op": "macro_get" if args.action in ("list", "show") else "macro_" + args.action,
+                   "index": args.index}
+        if args.action in ("set", "rename"):
+            if not args.value:
+                parser.error("macro %s needs a file/name" % args.action)
+            try:
+                if args.action == "set":
+                    request["actions"] = json.loads(Path(args.value).read_text())
+                else:
+                    request["name"] = args.value
+            except (OSError, ValueError) as error:
+                parser.error(str(error))
     elif cmd == "keymap":
         request = with_profile({"op": "keymap_" + args.action})
         if args.action == "copy":
@@ -2333,6 +2548,15 @@ def main(argv: list[str] | None = None) -> int:
         if not reply.get("ok"):
             status["requestError"] = reply.get("error", "")
         print(json.dumps(status))
+    elif cmd == "macro" and reply.get("ok"):
+        macros, names = status.get("macros"), status["macroNames"]
+        if args.action == "rename":
+            print("M%d · %s" % (args.index, names[args.index]))
+        elif args.action == "show":
+            print(json.dumps(macros[args.index], indent=2))
+        else:
+            for index in range(16):
+                print("M%d · %s: %d actions" % (index, names[index], len(macros[index])))
     elif cmd == "devices":
         for device in status.get("devices", []):
             print("%s  %s  %s%s" % (device["id"], device["name"], "connected" if device["connected"] else "known", " (active)" if device["active"] else ""))

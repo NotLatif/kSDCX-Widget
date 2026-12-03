@@ -25,8 +25,8 @@ configurator. It adds profile management, lighting and a native key editor:
   menu. Edit keys, shortcuts, media controls, mouse buttons/wheel, system actions
   and profile-switch bindings for profiles and app rules. Copy whole keymaps, give
   app rules your own icons, and back up or restore everything from **File → Export
-  All / Import**. Existing macro references and unknown bindings are preserved;
-  macro editing is deferred.
+  All / Import**. Create shared macros, record key sequences, and assign them to
+  keys or dial targets. Unknown bindings and actions are preserved.
 - **Window-aware in the widget:** a **Window-aware** switch, and profile buttons
   that turn it off when you pick a profile. The app slot's button (window icon)
   turns it back on.
@@ -225,20 +225,55 @@ reserved by the vendor layout and are preserved by editing other keys.
 
 Shortcuts accept an unshifted USB HID key name plus modifiers, e.g. `Ctrl+C`,
 `Alt+Tab`, `Shift+1`, `RightCtrl+F1`. The editor records shortcuts with the same KDE button as System Settings (no conflict check: a pad key may send a global shortcut on purpose). Combinations that type a shifted symbol, like Shift+7, must be typed in the field below it.
-Keyboard layouts determine the character produced by each HID key. Multi-step
-sequences and macro creation are not supported.
+Keyboard layouts determine the character produced by each HID key.
+
+Open **Macros** in the editor to read M0–M15, edit names and action delays,
+add key taps (including modifiers), mouse buttons or wheel actions, and reorder
+or remove rows. **Record** captures key presses, releases and timing while the
+recording area has focus; select **Fixed delay** to use a constant wait instead.
+Desktop shortcuts may intercept events. **Apply to pad** saves the edits;
+**Revert / Read pad** discards them. The capacity indicator includes all stored
+actions (1008 maximum). Macros are **shared by every profile**, including apps.
+Names live in this device's configuration, not on the pad.
+
+Choose **Macro** in a key or dial binding to select M0–M15 and play N times
+(1–255, default once), repeat while held, until any key, or until pressed again.
+The CLI uses **zero-based macro slots**, unlike its profile and key numbers:
+
+```bash
+sdcx-keypad macro list --json
+sdcx-keypad macro show 0
+sdcx-keypad macro set 0 actions.json
+sdcx-keypad macro rename 0 "Copy"
+sdcx-keypad macro clear 0
+```
+
+The JSON file is an action list, for example a C tap:
+`[{"delay":50,"kind":2,"down":true,"code":6},{"delay":0,"kind":2,"down":false,"code":6}]`.
+Delay is milliseconds **after** the action (0–65535). Kinds are 2 keyboard
+(HID usages, modifiers 224–231), 3 mouse buttons, 4 vertical wheel and 5 horizontal
+wheel. Horizontal wheel names follow the vendor: 255 is Scroll Left, 1 Scroll Right.
+Unknown kinds/codes read from the pad survive edits. Every changed macro save
+backs up the previous raw area in `devices/vvvv_pppp/backups/macros-*.bin`, writes
+all 4096 bytes, reads them back and verifies them, and increments the macro write
+counter. There is no factory-reset operation. Use at your own risk: macro writes
+and the reply format have only been exercised with the in-memory test pad.
 
 **File → Export All** saves everything for the active device in one `.tar.gz`
 (`manifest.json`, `config.json`, `device.json`): every profile's keymap and
 lighting, all apps and Default with their keymaps, lighting and icons, the cycle
-and the app slot. Profiles that were never read are read first (the pad switches
+and the app slot, plus the shared raw macro area and names. Connected exports
+read the current macro area; offline exports carry the last cached area, if any.
+Profiles that were never read are read first (the pad switches
 to each one and comes back). Write counters stay with the pad and aren't exported.
 
 **File → Import** reads such a file and, after a warning, **replaces** all of that
 device's data. Before anything changes, the current data is saved to
 `devices/vvvv_pppp/temp/before-import.tar.gz`; every import replaces that copy.
-Each profile's keymap is written to the pad and checked, so the pad must be
-connected. Exports carry the device ID; importing one for another device is refused.
+Each profile's keymap and the included macro area are written to the pad and
+checked, so the pad must be connected. The pre-import copy includes the current
+pad macro area. Older archives without a macro area leave pad macros and their
+names alone. Exports carry the device ID; importing one for another device is refused.
 The archive is read without extracting anything to disk.
 
 Older JSON keymap backups (**File → Export Keymaps Only**, `keymap export`)
@@ -248,8 +283,8 @@ Legacy backups without an ID are accepted only for the HCY-K012. Unknown
 bindings and every slot are preserved (23 slots on the HCY-K012). If a
 write fails, earlier verified writes remain applied; import is not transactional.
 Restore the app slot before importing a backup containing that profile. The
-shared macro area is not included, so macro references need the pad's existing
-macro definitions. Profile lighting and per-device options remain in that device’s `config.json`.
+shared macro area is not included in these older JSON keymap backups, so their
+macro references need the pad's existing definitions. Use Export All for macros. Profile lighting and per-device options remain in that device’s `config.json`.
 
 ## Limits
 
