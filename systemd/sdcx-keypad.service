@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -I %h/.local/share/plasma/plasmoids/org.kde.plasma.sdcxkeypad/contents/code/sdcx_keypad.py daemon
+ExecStart=/usr/bin/python3 -I %h/.local/share/plasma/plasmoids/io.github.notlatif.ksdcx/contents/code/sdcx_keypad.py daemon
 Restart=on-failure
 RestartSec=3
 

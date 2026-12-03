@@ -31,7 +31,7 @@ PlasmoidItem {
     function windowAt(index) {
         if (!index || !index.valid) return null;
         var appId = tasks.data(index, TaskManager.AbstractTasksModel.AppId) || "";
-        if (!appId || appId === "org.kde.plasmashell" || appId === "org.kde.sdcx-keypad-editor" || appId === "sdcx-keypad-editor") return null;
+        if (!appId || appId === "org.kde.plasmashell" || appId === "io.github.notlatif.ksdcx.editor" || appId === "sdcx-keypad-editor") return null;
         return {
             appId: appId,
             name: tasks.data(index, TaskManager.AbstractTasksModel.AppName) || appId,
@@ -135,7 +135,7 @@ PlasmoidItem {
         for (var row = 0; row < tasks.count; ++row) {
             var index = tasks.index(row, 0);
             var appId = String(tasks.data(index, TaskManager.AbstractTasksModel.AppId) || "");
-            if (appId === "org.kde.sdcx-keypad-editor" || appId === "sdcx-keypad-editor") {
+            if (appId === "io.github.notlatif.ksdcx.editor" || appId === "sdcx-keypad-editor") {
                 root.expanded = false;
                 tasks.requestActivate(index);
                 return;
@@ -143,8 +143,9 @@ PlasmoidItem {
         }
         var path = codePath().replace(/sdcx_keypad\.py$/, "sdcx_keypad_editor.py");
         var target = app ? " --app " + shellQuote(app.id) : connected ? " --profile " + (info.profile + 1) : "";
-        runShell("kstart --desktopfile org.kde.sdcx-keypad-editor -- python3 " + shellQuote(path) + target + " --rotation " + Plasmoid.configuration.keyRotation
-                 + " --next-shortcut " + shellQuote(Plasmoid.configuration.nextShortcut) + " >/dev/null 2>&1 &");
+        runShell("kstart --desktopfile io.github.notlatif.ksdcx.editor -- python3 " + shellQuote(path) + target + " --rotation " + Plasmoid.configuration.keyRotation
+                 + " --next-shortcut " + shellQuote(Plasmoid.configuration.nextShortcut)
+                 + " --prev-shortcut " + shellQuote(Plasmoid.configuration.prevShortcut) + " >/dev/null 2>&1 &");
     }
     function startService() {
         runShell("systemctl --user start sdcx-keypad.service # " + Date.now());

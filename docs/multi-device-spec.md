@@ -12,8 +12,7 @@ Implementation notes:
   orientation. Other layouts use the vendor’s chunked command-18 colour writer.
 - The issue template is included. The widget and editor notices link to
   https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md.
-- Generated files are included locally; redistribution terms still need a decision
-  before public publication.
+- The generated layouts are published with the project (decided 2026-12-03).
 
 ## Goal and stance
 

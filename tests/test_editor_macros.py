@@ -1,4 +1,5 @@
 """Editor action and recording logic, without a socket, display or HID device."""
+import json
 import unittest
 from unittest.mock import patch
 
@@ -94,6 +95,36 @@ class EditorMacros(unittest.TestCase):
         e.clearError()
         self.assertEqual(e.error, '')
 
+    def test_next_and_previous_profile_entries_send_widget_shortcuts(self):
+        e = self.editor
+        e._target = {'profile': 0}
+        e.next_sequence = None
+        e.prev_sequence = 'Ctrl+Alt+Shift+F10'  # from the widget; wins over the service
+        e._state = {'nextShortcut': 'Ctrl+Alt+Shift+F12', 'prevShortcut': 'Ctrl+Alt+Shift+F11',
+                    'device': {'slots': 2}, 'macroNames': ['M%d' % i for i in range(16)]}
+        nxt = ui.service.shortcut_binding('Ctrl+Alt+Shift+F12')
+        prev = ui.service.shortcut_binding('Ctrl+Alt+Shift+F10')
+        with patch.object(e, 'request') as request:
+            e.applyKey(1, 'macro', '{"index": 16, "mode": 0, "count": 1}')
+            request.assert_called_once_with({'op': 'key_set', 'profile': 0, 'slot': 1, 'binding': nxt}, True)
+            request.reset_mock()
+            e.applyKey(1, 'macro', '{"index": 17, "mode": 0, "count": 1}')
+            self.assertEqual(request.call_args[0][0]['binding'], prev)
+            request.reset_mock()
+            e.applyKey(1, 'macro', '{"index": 3, "mode": 1, "count": 1}')
+            self.assertEqual(request.call_args[0][0]['binding'], [0x60, 3, 1, 1])
+        e._data = nxt + prev
+        self.assertEqual(e.labels, ['Next profile', 'Previous profile'])
+        self.assertEqual(e.binding(0), {'kind': 'macro', 'value': '{"index": 16, "count": 1, "mode": 0}'})
+        self.assertEqual(json_index(e.binding(1)), 17)
+        self.assertTrue(e.hasExit(1, 'disabled', ''))
+        self.assertFalse(e.hasExit(0, 'macro', '{"index": 17, "mode": 0, "count": 1}'))
+        e.prev_sequence = ''
+        with patch.object(e, 'request') as request:
+            e.applyKey(1, 'macro', '{"index": 17, "mode": 0, "count": 1}')
+            request.assert_not_called()
+        self.assertIn('previous profile shortcut', e.error)
+
     def test_record_reserves_release_capacity(self):
         e = self.editor
         e._macros[1] = [dict(kind=2, code=4, down=True, delay=0)] * 1006
@@ -124,3 +155,7 @@ class EditorMacros(unittest.TestCase):
         e.received((dict(ok=False, error='Write failed', status={}), False))
         self.assertTrue(e.macroDirty)
         self.assertEqual(e.macroNames[3], 'C')
+
+
+def json_index(binding):
+    return json.loads(binding['value'])['index']

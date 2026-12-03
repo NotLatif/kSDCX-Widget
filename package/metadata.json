@@ -1,6 +1,6 @@
 {
     "KPlugin": {
-        "Id": "org.kde.plasma.sdcxkeypad",
+        "Id": "io.github.notlatif.ksdcx",
         "Name": "Keypad Profiles",
         "Description": "Profile number, per-profile lighting and key colours, and profile cycle limit for SDCX devices (HCY-K012 hardware tested)",
         "Icon": "input-keyboard",

@@ -21,7 +21,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 
 # Match the desktop-file id and freedesktop application activation specification.
-EDITOR_BUS_NAME = "org.kde.sdcx-keypad-editor"
+EDITOR_BUS_NAME = "io.github.notlatif.ksdcx.editor"
 EDITOR_BUS_PATH = "/org/kde/sdcx_keypad_editor"
 APPLICATION_INTERFACE = "org.freedesktop.Application"
 
@@ -120,6 +120,7 @@ class Editor(QObject):
         self._error = ""
         self._message = ""
         self.next_sequence = None   # set by main() from --next-shortcut
+        self.prev_sequence = None   # set by main() from --prev-shortcut
         self.thread = QThread()
         self.worker = SocketWorker()
         self.worker.moveToThread(self.thread)
@@ -147,7 +148,45 @@ class Editor(QObject):
 
     @Property('QStringList', notify=mapChanged)
     def labels(self):
-        return [service.binding_label(self._data[i:i + 4], self._state.get("macroNames")) for i in range(0, len(self._data), 4)]
+        names = self._state.get("macroNames")
+        return [self.profile_label(self._data[i:i + 4]) or service.binding_label(self._data[i:i + 4], names)
+                for i in range(0, len(self._data), 4)]
+
+    # Next/Previous profile sit after M15 in the macro list. They aren't pad macros:
+    # the key sends the widget's configured shortcut, which the service handles.
+    PROFILE_ENTRIES = {16: ("next", "Next profile"), 17: ("prev", "Previous profile")}
+
+    def profile_sequence(self, which):
+        given = self.next_sequence if which == "next" else self.prev_sequence
+        return given if given is not None else self._state.get(which + "Shortcut", "")
+
+    def profile_binding(self, which):
+        try:
+            return service.shortcut_binding(self.profile_sequence(which))
+        except ValueError:
+            return None
+
+    def profile_label(self, data):
+        for which, label in self.PROFILE_ENTRIES.values():
+            if data == self.profile_binding(which):
+                return label
+        return ""
+
+    def resolve(self, kind, value):
+        """Turn the Next/Previous profile macro entries into the shortcut they send."""
+        if kind != "macro":
+            return kind, value
+        try:
+            index = json.loads(value).get("index") if isinstance(value, str) else None
+        except (ValueError, AttributeError):
+            return kind, value
+        if index not in self.PROFILE_ENTRIES:
+            return kind, value
+        which, label = self.PROFILE_ENTRIES[index]
+        sequence = self.profile_sequence(which)
+        if not sequence:
+            raise ValueError("Set the %s shortcut in the widget's Profile Shortcuts settings first." % label.lower())
+        return "shortcut", sequence
 
     @Property('QVariantList', notify=macrosChanged)
     def macros(self):
@@ -423,7 +462,7 @@ class Editor(QObject):
     @Slot(int, str, str)
     def applyKey(self, slot, kind, value):
         try:
-            binding = service.encode_binding(kind, value)
+            binding = service.encode_binding(*self.resolve(kind, value))
         except ValueError as error:
             self._error = str(error)
             self.changed.emit()
@@ -470,6 +509,9 @@ class Editor(QObject):
                 0x70: "wheel", 0x60: "macro", 0x13: "disabled"}.get(typ, "unknown")
         if data == service.PROFILE_SWITCH:
             kind = "profile_switch"
+        for index, (which, _) in self.PROFILE_ENTRIES.items():
+            if data == self.profile_binding(which):
+                return {"kind": "macro", "value": json.dumps({"index": index, "count": 1, "mode": 0})}
         value = service.binding_label(data)
         if kind == "macro":
             value = json.dumps({"index": data[1], "count": data[2], "mode": data[3]})
@@ -483,17 +525,13 @@ class Editor(QObject):
         if len(data) != 4 * self._state.get("device", {}).get("slots", 0):
             return True
         try:
-            data[slot * 4:slot * 4 + 4] = service.encode_binding(kind, value)
+            data[slot * 4:slot * 4 + 4] = service.encode_binding(*self.resolve(kind, value))
         except ValueError:
             return True
         # Query the same sequence configured by the widget (sent at launch).
         exits = [service.PROFILE_SWITCH]
-        sequence = self.next_sequence if self.next_sequence is not None else self._state.get("nextShortcut", "")
-        if sequence:
-            try:
-                exits.append(service.shortcut_binding(sequence))
-            except ValueError:
-                pass
+        if self.profile_binding("next"):
+            exits.append(self.profile_binding("next"))
         return any(data[i:i + 4] in exits for i in range(0, len(data), 4))
 
     @Slot(str, 'QVariant')
@@ -652,6 +690,7 @@ def main():
     parser.add_argument("--app")
     parser.add_argument("--rotation", type=int, choices=(0, 90, 180, 270), default=0)
     parser.add_argument("--next-shortcut")
+    parser.add_argument("--prev-shortcut")
     args = parser.parse_args()
     # Qt may consume startup environment variables during application creation.
     platform_data = {key: os.environ[env] for key, env in (
@@ -660,7 +699,7 @@ def main():
     ) if os.environ.get(env)}
     app = QApplication(sys.argv[:1])
     app.setApplicationName("sdcx-keypad-editor")
-    app.setDesktopFileName("org.kde.sdcx-keypad-editor")
+    app.setDesktopFileName("io.github.notlatif.ksdcx.editor")
     app.setApplicationDisplayName("Keypad Editor")
     activation = WindowActivation()
     try:
@@ -671,6 +710,7 @@ def main():
         return 1
     editor = Editor({"app": args.app} if args.app else {"profile": args.profile - 1})
     editor.next_sequence = args.next_shortcut
+    editor.prev_sequence = args.prev_shortcut
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("editor", editor)
     engine.rootContext().setContextProperty("editorActivation", activation)

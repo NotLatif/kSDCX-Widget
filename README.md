@@ -1,7 +1,43 @@
 # Keypad Profiles for KDE Plasma 6
 
+> **Use at your own risk.** This is an unofficial hobby project, not affiliated
+> with or endorsed by SDCX, Koolertron or any device maker. It talks to your
+> device with the same configuration commands as the vendor's web configurator,
+> but **only the HCY-K012 (`0816:2473`) has been tested on real hardware**. Every
+> other device is supported only on paper. It comes with no warranty, and the
+> authors aren't liable for anything that happens to your device, your settings
+> or your computer (see [License](#license)). If something doesn't work, please
+> [open an issue](https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md).
+> I work on this in my spare time, so I may not get to issues quickly, or at all.
+
 A panel widget and background service for devices with a layout in the SDCX web
-configurator. It adds profile management, lighting and a native key editor:
+configurator. It adds profile management, lighting and a native key editor.
+
+## Contents
+
+- [Features](#features)
+- [Supported devices](#supported-devices)
+- [Install](#install)
+  - [Requirements](#requirements)
+  - [Install the widget](#install-the-widget)
+  - [If the keypad isn't detected](#if-the-keypad-isnt-detected)
+  - [Update](#update)
+  - [Uninstall](#uninstall)
+- [Use](#use)
+  - [Apps](#apps)
+  - [Command line](#command-line)
+  - [Instant switching from a keypad key](#instant-switching-from-a-keypad-key)
+  - [Macros](#macros)
+  - [Backup and restore](#backup-and-restore)
+- [Limits](#limits)
+- [Files](#files)
+  - [Settings and migration](#settings-and-migration)
+  - [Regenerating layouts](#regenerating-layouts)
+  - [Protocol notes](#protocol-notes-measured-on-firmware-v106)
+  - [Verification](#verification)
+- [License](#license)
+
+## Features
 
 - **Profile number** in the panel. Scroll over it or middle-click to change profile.
   The ring takes the profile's lighting colour.
@@ -31,15 +67,6 @@ configurator. It adds profile management, lighting and a native key editor:
   that turn it off when you pick a profile. The app slot's button (window icon)
   turns it back on.
 
-> **Use at your own risk.** This is an unofficial hobby project, not affiliated
-> with or endorsed by SDCX, Koolertron or any device maker. It talks to your
-> device with the same configuration commands as the vendor's web configurator,
-> but **only the HCY-K012 (`0816:2473`) has been tested on real hardware**. Every
-> other device is supported only on paper. It comes with no warranty, and the
-> authors aren't liable for anything that happens to your device, your settings
-> or your computer (see [License](#license)). If something doesn't work, please
-> [open an issue](https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md).
-
 The service uses Python 3's standard library. The separate editor requires
 PySide6 and Kirigami; a crash there does not affect plasmashell. The firmware is
 not modified. Only configuration commands are used, never bootloader, firmware
@@ -67,35 +94,77 @@ Two identical pads share settings (identity is the USB VID:PID).
 
 ## Install
 
-Requires Plasma 6, `kpackagetool6`, Python 3, PySide6 (QtQuick/QML) and Kirigami.
-The service itself does not import PySide6. Your user must have read/write access
-to the pad's vendor hidraw interface. If you already used the vendor configurator,
-its udev access rule may already be sufficient. Optional rules for every layout
-are included in `udev/70-sdcx-keypad.rules`. To install them along with the widget:
+### Requirements
+
+- KDE Plasma 6 with a `systemd --user` session (standard on Plasma 6 distributions).
+- Python 3. The background service only uses the standard library.
+- For the key editor: PySide6 and KDE's Kirigami, KDeclarative and KWindowSystem
+  QML modules. Plasma usually brings the KDE modules already.
+  - Fedora: `sudo dnf install python3-pyside6 kf6-kirigami kf6-kdeclarative kf6-kwindowsystem`
+  - Arch: `sudo pacman -S pyside6`
+  - Other distributions: install your distribution's PySide6 package.
+
+### Install the widget
+
+```bash
+git clone https://github.com/NotLatif/kSDCX-Widget.git
+cd kSDCX-Widget
+bash scripts/install.sh
+```
+
+Everything goes into your home folder, without `sudo`:
+
+- the **Keypad Profiles** widget,
+- the background service (`sdcx-keypad.service`, a `systemd --user` unit that
+  starts with your session),
+- the `sdcx-keypad` and `sdcx-keypad-editor` commands in `~/.local/bin`,
+- **Keypad Editor** in the application menu.
+
+Then right-click your panel → **Add Widgets…**, search for **Keypad Profiles** and
+drag it onto the panel.
+
+### If the keypad isn't detected
+
+The service needs read/write access to the pad's vendor hidraw interface. If the
+vendor's web configurator already worked in your browser, you may have a rule for
+it. If the widget says the keypad isn't connected while it's plugged in, install
+the included udev rules (they cover every supported layout):
 
 ```bash
 bash scripts/install.sh --install-udev
 ```
 
-This optional flag uses `sudo` only to install and reload the rules. Alternatively:
+This uses `sudo` only to copy `udev/70-sdcx-keypad.rules` to `/etc/udev/rules.d/`
+and reload udev. To do it by hand instead:
 
 ```bash
 sudo install -m 0644 udev/70-sdcx-keypad.rules /etc/udev/rules.d/70-sdcx-keypad.rules
 sudo udevadm control --reload-rules
 ```
 
-Unplug and reconnect the device afterwards. The default installation needs no
-`sudo` and does not change USB permissions.
+Then unplug the keypad and plug it back in.
+
+### Update
 
 ```bash
+cd kSDCX-Widget
+git pull
 bash scripts/install.sh
 ```
 
-This installs the widget, a `systemd --user` service (`sdcx-keypad.service`, started
-with your graphical session) and the `sdcx-keypad` command (`~/.local/bin`). Then
-right-click the panel → **Add Widgets** → **Keypad Profiles**. After an upgrade,
-restart plasmashell or log out and in to reload the QML. `scripts/uninstall.sh`
-removes the installed files and keeps your saved configuration.
+The service restarts by itself. Log out and back in (or restart plasmashell) to
+reload the widget, and close and reopen the Keypad Editor if it's open.
+
+### Uninstall
+
+```bash
+bash scripts/uninstall.sh
+bash scripts/shortcuts.sh remove   # only if you set up profile shortcuts
+```
+
+This removes the widget, service, commands and editor. Your settings stay in
+`~/.config/sdcx-keypad/`; delete that folder to start fresh. If you installed the
+udev rules, remove `/etc/udev/rules.d/70-sdcx-keypad.rules` too.
 
 ## Use
 
@@ -182,6 +251,8 @@ this protects its backup from transient app mappings. Switching between apps wri
 only when it differs, and only after the window kept focus for 0.7 s
 (`sdcx-keypad option appDebounceMs`).
 
+### Command line
+
 The `sdcx-keypad` command does everything the widget does. Useful for KDE custom
 shortcuts (System Settings → Shortcuts → Add Command):
 
@@ -218,8 +289,10 @@ sdcx-keypad --json          # status as JSON
 Set the shortcuts in the widget's **Configure → Profile Shortcuts** page (or with
 `sdcx-keypad shortcut next 'Ctrl+Alt+Shift+F12'`). `scripts/shortcuts.sh` registers the defaults: **Ctrl+Alt+Shift+F12 → next profile** and
 **Ctrl+Alt+Shift+F11 → previous profile** (`scripts/shortcuts.sh remove` undoes it). In the
-key editor, map a key (e.g. K4, currently ProfileSwitch on profile 1) to
-Ctrl+Alt+Shift+F12 in **every profile you use**. Key mappings are stored per profile,
+key editor, choose **Macro → Next profile** (or **Previous profile**) for a key, in
+**every profile you use**. These two entries come after M15. They aren't pad macros
+and don't appear in the Macros page: the key sends the shortcut set in the widget.
+If you change that shortcut later, apply those keys again. Key mappings are stored per profile,
 so a profile without it has no way to switch. Pressing it then switches the profile
 and applies its lighting in about 70 ms, skipping unticked profiles. There's no
 polling delay and no out-of-range profile flashing by.
@@ -233,6 +306,8 @@ Shortcuts accept an unshifted USB HID key name plus modifiers, e.g. `Ctrl+C`,
 `Alt+Tab`, `Shift+1`, `RightCtrl+F1`. The editor records shortcuts with the same KDE button as System Settings (no conflict check: a pad key may send a global shortcut on purpose). Combinations that type a shifted symbol, like Shift+7, must be typed in the field below it.
 Keyboard layouts determine the character produced by each HID key.
 
+### Macros
+
 Open **Macros** in the editor to read M0–M15, edit names and action delays,
 add key taps (including modifiers), mouse buttons or wheel actions, and reorder
 or remove rows. **Record** captures key presses, releases and timing while the
@@ -244,6 +319,8 @@ Names live in this device's configuration, not on the pad.
 
 Choose **Macro** in a key or dial binding to select M0–M15 and play N times
 (1–255, default once), repeat while held, until any key, or until pressed again.
+**Next profile** and **Previous profile**, after M15, switch profiles (see
+[Instant switching](#instant-switching-from-a-keypad-key)).
 The CLI uses **zero-based macro slots**, unlike its profile and key numbers:
 
 ```bash
@@ -264,6 +341,8 @@ backs up the previous raw area in `devices/vvvv_pppp/backups/macros-*.bin`, writ
 all 4096 bytes, reads them back and verifies them, and increments the macro write
 counter. There is no factory-reset operation. Use at your own risk: macro writes
 and the reply format have only been exercised with the in-memory test pad.
+
+### Backup and restore
 
 **File → Export All** saves everything for the active device in one `.tar.gz`
 (`manifest.json`, `config.json`, `device.json`): every profile's keymap and

@@ -313,12 +313,12 @@ Kirigami.ApplicationWindow {
         titleDelegate: Item {
             Layout.fillWidth: true
             Layout.preferredWidth: editorPage.width
-            implicitHeight: Math.max(pageHeading.implicitHeight, hardwareStatus.implicitHeight)
+            implicitHeight: Math.max(pageHeading.implicitHeight, hardwareStatus.implicitHeight, macroButton.implicitHeight)
             Kirigami.Heading {
                 id: pageHeading
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, hardwareStatus.x - Kirigami.Units.largeSpacing)
+                width: Math.max(0, (hardwareStatus.visible ? hardwareStatus.x : macroButton.x) - Kirigami.Units.largeSpacing)
                 text: editorPage.title
                 elide: Text.ElideRight
                 level: 2
@@ -334,18 +334,20 @@ Kirigami.ApplicationWindow {
                 QQC2.ToolTip.visible: statusHover.hovered
                 HoverHandler { id: statusHover }
             }
-        }
-        actions: [
-            Kirigami.Action {
+            QQC2.ToolButton {
+                id: macroButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 text: window.macroMode ? qsTr("Back to Key Bindings") : qsTr("Macros")
                 icon.name: window.macroMode ? "go-previous" : "configure-shortcuts"
+                display: QQC2.AbstractButton.TextBesideIcon
                 enabled: !editor.busy
-                onTriggered: {
+                onClicked: {
                     window.macroMode = !window.macroMode;
                     if (window.macroMode && !editor.macros.length) editor.readMacros();
                 }
             }
-        ]
+        }
         title: window.macroMode ? qsTr("Macros · shared by every profile") : (window.selectedRecord && window.selectedRecord.name ? window.selectedRecord.name : qsTr("Profile %1").arg((editor.target.profile || 0) + 1)) + (window.lightingMode ? qsTr(" · Lighting") : qsTr(" · Key bindings"))
         ColumnLayout {
             anchors.fill: parent
@@ -707,22 +709,34 @@ Kirigami.ApplicationWindow {
                     QQC2.ComboBox {
                         Layout.fillWidth: true
                         visible: kind === "macro"
+                        // 16 and 17 aren't pad macros: the editor writes the widget's next/previous
+                        // profile shortcut to the key instead (see Configure → Profile Shortcuts).
                         model: (info.macroNames || []).map(function(name, i) { return "M" + i + " · " + name; })
+                            .concat([qsTr("Next profile"), qsTr("Previous profile")])
                         currentIndex: window.macroChoice.index
                         onActivated: function(index) { window.setMacroChoice(index, window.macroChoice.mode, window.macroChoice.count); }
                     }
                     QQC2.ComboBox {
                         Layout.fillWidth: true
-                        visible: kind === "macro"
+                        visible: kind === "macro" && window.macroChoice.index < 16
                         model: [qsTr("Play N times"), qsTr("Repeat while held"), qsTr("Repeat until any key"), qsTr("Repeat until pressed again")]
                         currentIndex: window.macroChoice.mode
                         onActivated: function(index) { window.setMacroChoice(window.macroChoice.index, index, window.macroChoice.count); }
                     }
                     QQC2.SpinBox {
-                        visible: kind === "macro" && window.macroChoice.mode === 0
+                        visible: kind === "macro" && window.macroChoice.index < 16 && window.macroChoice.mode === 0
                         from: 1; to: 255; editable: true
                         value: window.macroChoice.count
                         onValueModified: window.setMacroChoice(window.macroChoice.index, window.macroChoice.mode, value)
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        opacity: 0.7
+                        visible: kind === "macro" && window.macroChoice.index >= 16
+                        text: qsTr("Sends the widget's %1 shortcut (%2). Set it in the widget's Configure → Profile Shortcuts.")
+                            .arg(window.macroChoice.index === 16 ? qsTr("next-profile") : qsTr("previous-profile"))
+                            .arg((window.macroChoice.index === 16 ? info.nextShortcut : info.prevShortcut) || qsTr("not set"))
                     }
                     // KDE's shortcut recorder, as in System Settings. Conflicts with global
                     // shortcuts are expected here (a pad key may send one on purpose).

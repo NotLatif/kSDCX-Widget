@@ -9,7 +9,7 @@ elif [[ $# != 0 ]]; then
     echo "Usage: $0 [--install-udev]" >&2
     exit 2
 fi
-id=org.kde.plasma.sdcxkeypad
+id=io.github.notlatif.ksdcx
 for tool in kpackagetool6 python3 systemctl kstart; do
     command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 1; }
 done
@@ -29,7 +29,7 @@ python3 - "$project_dir" <<'PYTHON'
 from pathlib import Path
 import sys
 source = Path(sys.argv[1]) / "package/contents/code/sdcx-keypad-editor.desktop"
-target = Path.home() / ".local/share/applications/org.kde.sdcx-keypad-editor.desktop"
+target = Path.home() / ".local/share/applications/io.github.notlatif.ksdcx.editor.desktop"
 # Desktop Exec quoting is not shell quoting. Quote the absolute path for desktops
 # whose session PATH does not include ~/.local/bin.
 executable = str(Path.home() / ".local/bin/sdcx-keypad-editor")
@@ -38,8 +38,8 @@ target.write_text(source.read_text().replace("Exec=sdcx-keypad-editor", 'Exec="'
 # A standard D-Bus service lets KDE activate or start the application directly.
 bus_dir = Path.home() / ".local/share/dbus-1/services"
 bus_dir.mkdir(parents=True, exist_ok=True)
-bus_dir.joinpath("org.kde.sdcx-keypad-editor.service").write_text(
-    '[D-BUS Service]\nName=org.kde.sdcx-keypad-editor\nExec="' + executable + '"\n')
+bus_dir.joinpath("io.github.notlatif.ksdcx.editor.service").write_text(
+    '[D-BUS Service]\nName=io.github.notlatif.ksdcx.editor\nExec="' + executable + '"\n')
 PYTHON
 if command -v kbuildsycoca6 >/dev/null; then
     kbuildsycoca6 --noincremental >/dev/null 2>&1
