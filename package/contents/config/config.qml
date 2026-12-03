@@ -12,4 +12,9 @@ ConfigModel {
         icon: "preferences-desktop-keyboard-shortcut"
         source: "config/ConfigShortcuts.qml"
     }
+    ConfigCategory {
+        name: i18n("Write Counter")
+        icon: "view-statistics"
+        source: "config/ConfigWrites.qml"
+    }
 }

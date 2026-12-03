@@ -19,7 +19,7 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
   picked. Rules match the window's app id, optionally a title pattern and a program
   running inside it (e.g. `claude` in a terminal). Unlimited apps.
 - **Write counter:** how many keymap, lighting, key-colour and profile writes the
-  service has sent to the pad (bottom of the popup). Writes made by the web
+  service has sent to the pad (Configure → **Write Counter**). Writes made by the web
   configurator or the pad itself aren't counted.
 - **Web configurator:** start and stop the local vendor configurator
   (`sdcx-offline/`, link in this folder) and open it in Chrome. While it runs, the

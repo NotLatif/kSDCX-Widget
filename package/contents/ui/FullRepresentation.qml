@@ -507,38 +507,6 @@ ColumnLayout {
                     onClicked: full.applet.stopWeb()
                 }
             }
-
-            Kirigami.Separator { Layout.fillWidth: true }
-
-            // ---------------------------------------------------------------- flash wear
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
-                Layout.bottomMargin: Kirigami.Units.largeSpacing
-                visible: full.applet.serviceUp && !!full.info.writes
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    font: Kirigami.Theme.smallFont
-                    opacity: 0.8
-                    text: full.info && full.info.writes
-                        ? i18n("Writes since %1: keymap %2 · lighting %3 · key colours %4 · profile %5",
-                               full.info.writesSince, full.info.writes.keymap, full.info.writes.light,
-                               full.info.writes.rgb, full.info.writes.profile) : ""
-                    QQC2.ToolTip.text: i18n("Writes this service sent to the keypad (the web configurator and the pad itself are not counted). Whether each one reaches the pad's flash is unknown.")
-                    QQC2.ToolTip.visible: usageHover.hovered
-                    HoverHandler { id: usageHover }
-                }
-                QQC2.ToolButton {
-                    icon.name: "edit-clear-history"
-                    text: i18n("Reset counters")
-                    display: QQC2.AbstractButton.IconOnly
-                    onClicked: full.applet.run("reset-writes")
-                    QQC2.ToolTip.text: text
-                    QQC2.ToolTip.visible: hovered
-                }
-            }
         }
     }
 }
