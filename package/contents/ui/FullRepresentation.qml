@@ -111,6 +111,17 @@ ColumnLayout {
                     || (full.applet.serviceUp && !full.applet.paused && !full.applet.connected ? full.info.error : "")
             }
 
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                visible: text !== ""
+                type: Kirigami.MessageType.Warning
+                text: !full.applet.serviceUp ? ""
+                    : full.info.foreign ? i18n("%1 is also using the keypad (probably a configurator tab). Close it, or profile lighting can be overwritten.", full.info.foreign)
+                    : (full.info.warning || "")
+            }
+
             // ---------------------------------------------------------------- profiles
             Kirigami.Heading {
                 Layout.leftMargin: Kirigami.Units.largeSpacing
@@ -228,7 +239,7 @@ ColumnLayout {
                     Kirigami.FormData.label: i18n("Colour:")
                     QQC2.CheckBox {
                         text: i18n("Single colour")
-                        checked: !!full.light && full.light.mono
+                        checked: !!full.light && !!full.light.mono
                         onToggled: full.applet.setLight(full.profileIndex, "mono", checked)
                         QQC2.ToolTip.text: i18n("Use one colour for the effect instead of the key colours")
                         QQC2.ToolTip.visible: hovered
@@ -253,6 +264,7 @@ ColumnLayout {
                 spacing: Kirigami.Units.largeSpacing
                 enabled: full.ready && !!full.keys
                 // Physical layout: 3 columns x 4 rows; key index = column * 4 + row.
+                // "Rotate 180°" shows the grid as seen when the pad is turned around.
                 GridLayout {
                     columns: 3
                     rowSpacing: Kirigami.Units.smallSpacing
@@ -261,7 +273,10 @@ ColumnLayout {
                         model: 12
                         Swatch {
                             required property int index
-                            readonly property int key: (index % 3) * 4 + Math.floor(index / 3)
+                            readonly property bool rotated: Plasmoid.configuration.rotateKeys
+                            readonly property int row: rotated ? 3 - Math.floor(index / 3) : Math.floor(index / 3)
+                            readonly property int column: rotated ? 2 - index % 3 : index % 3
+                            readonly property int key: column * 4 + row
                             size: Kirigami.Units.gridUnit * 2
                             color: full.keys ? full.keys[key] : "transparent"
                             label: i18n("Key %1", key + 1)
@@ -271,6 +286,15 @@ ColumnLayout {
                 }
                 ColumnLayout {
                     Layout.alignment: Qt.AlignTop
+                    QQC2.Button {
+                        text: i18n("Rotate 180°")
+                        icon.name: "object-rotate-right"
+                        checkable: true
+                        checked: Plasmoid.configuration.rotateKeys
+                        onToggled: Plasmoid.configuration.rotateKeys = checked
+                        QQC2.ToolTip.text: i18n("Show the keys as seen with the keypad turned around")
+                        QQC2.ToolTip.visible: hovered
+                    }
                     QQC2.Button {
                         text: i18n("Set all keys…")
                         icon.name: "color-picker"
@@ -302,13 +326,13 @@ ColumnLayout {
                 QQC2.Button {
                     text: i18n("Copy to all profiles")
                     icon.name: "edit-copy"
-                    enabled: !!full.profile && full.profile.hasLight
+                    enabled: !!full.profile && !!full.profile.hasLight
                     onClicked: full.applet.run("copy-to-all" + full.applet.profileArg(full.profileIndex))
                 }
                 QQC2.Button {
                     text: i18n("Forget")
                     icon.name: "edit-delete"
-                    enabled: !!full.profile && (full.profile.hasLight || full.profile.hasKeys)
+                    enabled: !!full.profile && !!(full.profile.hasLight || full.profile.hasKeys)
                     onClicked: full.applet.run("forget" + full.applet.profileArg(full.profileIndex))
                     QQC2.ToolTip.text: i18n("Delete this profile's saved lighting (the keypad keeps its current lighting)")
                     QQC2.ToolTip.visible: hovered
@@ -321,12 +345,12 @@ ColumnLayout {
                 spacing: 0
                 QQC2.CheckBox {
                     text: i18n("Apply saved lighting when the profile changes")
-                    checked: !!full.info && full.info.autoApply
+                    checked: !!full.info && !!full.info.autoApply
                     onToggled: full.applet.setOption("autoApply", checked)
                 }
                 QQC2.CheckBox {
                     text: i18n("Save lighting changed on the keypad or in the web configurator")
-                    checked: !!full.info && full.info.followPad
+                    checked: !!full.info && !!full.info.followPad
                     onToggled: full.applet.setOption("followPad", checked)
                 }
             }

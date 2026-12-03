@@ -7,4 +7,9 @@ ConfigModel {
         icon: "preferences-system"
         source: "config/ConfigGeneral.qml"
     }
+    ConfigCategory {
+        name: i18n("Profile Shortcuts")
+        icon: "preferences-desktop-keyboard-shortcut"
+        source: "config/ConfigShortcuts.qml"
+    }
 }

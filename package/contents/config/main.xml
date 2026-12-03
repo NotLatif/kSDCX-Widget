@@ -10,5 +10,8 @@
         <entry name="siteDir" type="String"><default>/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline</default></entry>
         <entry name="chromeCommand" type="String"><default>flatpak run com.google.Chrome</default></entry>
         <entry name="wheelSwitches" type="Bool"><default>true</default></entry>
+        <entry name="rotateKeys" type="Bool"><default>false</default></entry>
+        <entry name="nextShortcut" type="String"><default>Ctrl+Alt+Shift+F12</default></entry>
+        <entry name="prevShortcut" type="String"><default>Ctrl+Alt+Shift+F11</default></entry>
     </group>
 </kcfg>

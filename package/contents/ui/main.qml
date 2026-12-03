@@ -13,9 +13,9 @@ PlasmoidItem {
     property int pendingActions: 0
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property bool serviceUp: !!info && info.service === true
-    readonly property bool connected: serviceUp && info.connected && info.profile !== null
-    readonly property bool paused: serviceUp && info.paused
-    readonly property bool webRunning: serviceUp && info.web.running
+    readonly property bool connected: serviceUp && !!info.connected && typeof info.profile === "number"
+    readonly property bool paused: serviceUp && !!info.paused
+    readonly property bool webRunning: serviceUp && !!info.web && !!info.web.running
     readonly property var active: connected ? info.profiles[info.profile] : null
     readonly property string profileText: connected ? String(info.profile + 1) : "–"
 
@@ -147,6 +147,8 @@ PlasmoidItem {
         function onPortChanged() { root.pushSettings(); }
         function onSiteDirChanged() { root.pushSettings(); }
         function onChromeCommandChanged() { root.pushSettings(); }
+        function onNextShortcutChanged() { root.run("shortcut next " + root.shellQuote(Plasmoid.configuration.nextShortcut)); }
+        function onPrevShortcutChanged() { root.run("shortcut prev " + root.shellQuote(Plasmoid.configuration.prevShortcut)); }
     }
     property bool settingsPushed: false
     onServiceUpChanged: if (serviceUp && !settingsPushed) { settingsPushed = true; pushSettings(); }

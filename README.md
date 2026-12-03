@@ -5,6 +5,7 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
 
 - **Profile number** in the panel. Scroll over it or middle-click to change profile.
   The ring takes the profile's lighting colour.
+- **Rotate 180°** shows the key colour grid as seen with the pad turned around.
 - **Lighting per profile:** effect, brightness, speed, effect colour, and all 12
   **key colours** are saved per profile and applied when that profile becomes active,
   whether you switch from the widget or with the keypad's own profile key.
@@ -60,7 +61,8 @@ sdcx-keypad --json          # status as JSON
 
 ### Instant switching from a keypad key
 
-`scripts/shortcuts.sh` registers KDE shortcuts **Ctrl+Alt+Shift+F12 → next profile** and
+Set the shortcuts in the widget's **Configure → Profile Shortcuts** page (or with
+`sdcx-keypad shortcut next 'Ctrl+Alt+Shift+F12'`). `scripts/shortcuts.sh` registers the defaults: **Ctrl+Alt+Shift+F12 → next profile** and
 **Ctrl+Alt+Shift+F11 → previous profile** (`scripts/shortcuts.sh remove` undoes it). In the
 web configurator, map a key (e.g. K4, currently ProfileSwitch on profile 1) to
 Ctrl+Alt+Shift+F12 in **every profile you use**. Key mappings are stored per profile,
@@ -74,6 +76,12 @@ permission per origin, so it asks for the pad once for each new port.
 
 ## Limits
 
+- **Close the vendor configurator tab when you're done with it.** Chrome keeps the
+  keypad open as long as the page is loaded, even after the web server stops, and
+  its traffic and writes can overwrite profile lighting. The widget shows a warning
+  naming the program while this is happening. Lighting is re-checked 0.5 s after
+  each switch, and the service doesn't save "keypad changes" while another
+  program is active.
 - Everything depends on the service running in your session. On another computer,
   or before you log in, the pad behaves as stock: one shared lighting setup, and
   the profile key cycles through all profiles.

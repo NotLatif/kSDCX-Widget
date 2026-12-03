@@ -80,6 +80,24 @@ def find_node() -> str | None:
     return None
 
 
+def holders(node: str) -> str:
+    """Names of other processes that have the keypad's hidraw node open."""
+    names = set()
+    me = os.getpid()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) == me:
+            continue
+        try:
+            for fd in os.listdir("/proc/%s/fd" % pid):
+                if os.readlink("/proc/%s/fd/%s" % (pid, fd)) == node:
+                    with open("/proc/%s/comm" % pid) as f:
+                        names.add(f.read().strip())
+                    break
+        except OSError:
+            continue
+    return ", ".join(sorted(names))
+
+
 class Keypad:
     """Request/response access to the vendor interface: 64-byte reports, request
     ``06 <cmd> ...``, reply ``AA <cmd> <len> ...``."""
@@ -88,6 +106,7 @@ class Keypad:
         self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.notified = False
+        self.foreign_at = 0.0     # last time we saw a reply we did not ask for
 
     def close(self) -> None:
         if self.fd is not None:
@@ -102,6 +121,10 @@ class Keypad:
     def _note(self, report: bytes) -> None:
         if len(report) > 1 and report[0] == 0xAA and report[1] == LIGHT_NOTIFY:
             self.notified = True
+        else:
+            # Replies to someone else's requests: another program (usually a
+            # configurator tab in Chrome) is using the keypad at the same time.
+            self.foreign_at = time.monotonic()
 
     def drain(self) -> None:
         while True:
@@ -207,6 +230,10 @@ class Daemon:
         self.ignore_notify_until = 0.0
         self.failures = 0
         self.after_web = False
+        self.reverify_at = 0.0
+        self.foreign = ""          # who else is using the keypad, if anyone
+        self.warning = ""
+        self.foreign_checked = 0.0
         self.running = True
 
     # config ------------------------------------------------------------------
@@ -323,19 +350,37 @@ class Daemon:
             info = self.pad.config()
             if info["profile"] != self.profile:
                 self.on_profile(info["profile"], self.profile)
+            self.check_foreign()
             if self.pad and self.pad.notified:
                 self.pad.notified = False
-                if time.monotonic() >= self.ignore_notify_until and self.config["followPad"]:
+                if time.monotonic() >= self.ignore_notify_until and self.config["followPad"] and not self.foreign:
                     self.capture(self.profile, source="keypad")
+            if self.pad and self.reverify_at and time.monotonic() >= self.reverify_at:
+                # Second look shortly after a switch, in case something overwrote the lighting.
+                self.reverify_at = 0.0
+                if self.config["autoApply"]:
+                    self.apply(self.profile)
             self.failures = 0
         except DeviceError as error:
             # A single missed reply (e.g. another program talking to the pad) is not a disconnect.
+            self.warning = str(error)
             self.failures += 1
             if self.failures >= 3:
                 self.failures = 0
                 self.disconnect("Keypad stopped answering: %s" % error)
         except OSError as error:
             self.disconnect("Keypad disconnected: %s" % error)
+
+    def check_foreign(self) -> None:
+        """Name the other program using the keypad while its replies keep showing up."""
+        now = time.monotonic()
+        if not self.pad or now - self.pad.foreign_at > 5:
+            self.foreign = ""
+            return
+        if self.foreign and now - self.foreign_checked < 10:
+            return
+        self.foreign_checked = now
+        self.foreign = holders(self.pad.path) or "another program"
 
     def on_profile(self, profile: int, previous: int | None, apply: bool | None = None) -> None:
         pad = self.require_pad()
@@ -355,6 +400,7 @@ class Daemon:
         self.profile = profile
         if self.config["autoApply"] if apply is None else apply:
             self.apply(profile)
+            self.reverify_at = time.monotonic() + 0.5
 
     def apply(self, profile: int) -> bool:
         pad = self.require_pad()
@@ -362,17 +408,23 @@ class Daemon:
         if profile != self.profile or not record:
             return False
         self.ignore_notify_until = time.monotonic() + 1.5
-        if "light" in record:
-            self.device_light = pad.light()
-            if self.device_light != record["light"]:
-                pad.set_light(record["light"])
-                self.device_light = list(record["light"])
-        if "rgb" in record:
-            self.device_rgb = pad.rgb()
-            if self.device_rgb != record["rgb"]:
-                pad.set_rgb(record["rgb"])
-                self.device_rgb = list(record["rgb"])
+        for _attempt in range(2):
+            if "light" in record:
+                self.device_light = pad.light()
+                if self.device_light != record["light"]:
+                    pad.set_light(record["light"])
+                    self.device_light = pad.light()
+            if "rgb" in record:
+                self.device_rgb = pad.rgb()
+                if self.device_rgb != record["rgb"]:
+                    pad.set_rgb(record["rgb"])
+                    self.device_rgb = pad.rgb()
+            if self.device_light == record.get("light", self.device_light) and self.device_rgb == record.get("rgb", self.device_rgb):
+                break
+        else:
+            raise DeviceError("The keypad did not keep profile %d's lighting (is another program using it?)." % (profile + 1))
         self.ignore_notify_until = time.monotonic() + 1.5
+        self.warning = ""
         return True
 
     def capture(self, profile: int | None, source: str = "widget") -> None:
@@ -465,6 +517,7 @@ class Daemon:
                     "url": "http://localhost:%d/" % self.config["port"], "siteDir": self.config["siteDir"],
                     "chromeCommand": self.config["chromeCommand"]},
             "modes": MODES,
+            "foreign": self.foreign, "warning": self.warning,
             "error": self.error, "event": self.event,
         }
 
@@ -673,6 +726,62 @@ def launch_chrome(command: str, url: str) -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+# KDE global shortcuts ------------------------------------------------------------
+
+QT_MODIFIERS = {"shift": 0x02000000, "ctrl": 0x04000000, "alt": 0x08000000, "meta": 0x10000000, "num": 0x20000000}
+QT_KEYS = {
+    "esc": 0x01000000, "escape": 0x01000000, "tab": 0x01000001, "backspace": 0x01000003,
+    "return": 0x01000004, "enter": 0x01000005, "ins": 0x01000006, "insert": 0x01000006,
+    "del": 0x01000007, "delete": 0x01000007, "pause": 0x01000008, "print": 0x01000009,
+    "home": 0x01000010, "end": 0x01000011, "left": 0x01000012, "up": 0x01000013,
+    "right": 0x01000014, "down": 0x01000015, "pgup": 0x01000016, "pgdown": 0x01000017,
+    "space": 0x20, "volume down": 0x01000070, "volume mute": 0x01000071, "volume up": 0x01000072,
+    "media play": 0x01000080, "media stop": 0x01000081, "media previous": 0x01000082,
+    "media next": 0x01000083, "media play/pause": 0x01000080,
+}
+SHORTCUTS = {"next": "Keypad: next profile", "prev": "Keypad: previous profile"}
+
+
+def qt_key(text: str) -> int:
+    """Qt key code for a portable key sequence such as 'Ctrl+Alt+Shift+F12'."""
+    chord = text.split(",")[0].strip()
+    parts = chord.split("+")
+    if chord.endswith("++"):           # the "+" key itself
+        parts = parts[:-2] + ["+"]
+    code = 0
+    for name in parts[:-1]:
+        if name.strip().lower() not in QT_MODIFIERS:
+            raise ValueError("Unsupported modifier %r in %r." % (name, text))
+        code |= QT_MODIFIERS[name.strip().lower()]
+    key = parts[-1].strip()
+    lower = key.lower()
+    if lower in QT_KEYS:
+        return code | QT_KEYS[lower]
+    if lower.startswith("f") and lower[1:].isdigit() and 1 <= int(lower[1:]) <= 35:
+        return code | (0x01000030 + int(lower[1:]) - 1)
+    if len(key) == 1:
+        return code | ord(key.upper())
+    raise ValueError("Unsupported key %r in %r." % (key, text))
+
+
+def set_shortcut(action: str, sequence: str) -> None:
+    """Register `sdcx-keypad <action>` as a KDE command shortcut (empty sequence clears it)."""
+    name = SHORTCUTS[action]
+    desktop = "net.local.sdcx-keypad-%s.desktop" % action
+    apps = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "applications")
+    os.makedirs(apps, exist_ok=True)
+    with open(os.path.join(apps, desktop), "w") as f:
+        f.write("[Desktop Entry]\nExec=%s %s\nName=%s\nNoDisplay=true\nStartupNotify=false\n"
+                "Type=Application\nX-KDE-GlobalAccel-CommandShortcut=true\n"
+                % (os.path.expanduser("~/.local/bin/sdcx-keypad"), action, name))
+    keys = "[%d]" % qt_key(sequence) if sequence.strip() else "@ai []"
+    action_id = "['%s', '_launch', '%s', '%s']" % (desktop, name, name)
+    for method, args in (("doRegister", [action_id]), ("setForeignShortcut", [action_id, keys])):
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path",
+                        "/kglobalaccel", "--method", "org.kde.KGlobalAccel." + method, *args],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=10)
+
+
 def profile_list(text: str) -> list[int]:
     if text.strip().lower() in ("", "all"):
         return []
@@ -738,6 +847,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("value")
     sub.add_parser("pause")
     sub.add_parser("resume")
+    p = sub.add_parser("shortcut", help="set the KDE shortcut for next/prev, e.g. 'Ctrl+Alt+Shift+F12' ('' clears)")
+    p.add_argument("action", choices=("next", "prev"))
+    p.add_argument("sequence")
     p = sub.add_parser("web", help="local web configurator")
     p.add_argument("action", choices=("start", "stop", "open"))
     p.add_argument("--chrome", action="store_true", help="open it in Chrome after starting")
@@ -756,6 +868,14 @@ def main(argv: list[str] | None = None) -> int:
         return request
 
     cmd = args.cmd or "status"
+    if cmd == "shortcut":
+        try:
+            set_shortcut(args.action, args.sequence)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            detail = getattr(error, "stderr", "") or str(error)
+            print("Error: %s" % detail.strip(), file=sys.stderr)
+            return 1
+        cmd = "status"
     if cmd == "status":
         request = {"op": "status"}
     elif cmd == "profile":
