@@ -686,5 +686,11 @@ class AppSlotAndExport(unittest.TestCase):
             s.read_archive(b'not an archive')
 
 
+class WidgetContract(unittest.TestCase):
+    def test_widget_accepts_the_service_status_version(self):
+        qml = (Path(__file__).resolve().parents[1] / 'package/contents/ui/main.qml').read_text()
+        self.assertIn('result.version !== %d)' % s.SCHEMA, qml)
+
+
 if __name__ == '__main__':
     unittest.main()

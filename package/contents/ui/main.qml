@@ -206,7 +206,7 @@ PlasmoidItem {
             if (!isClient) { Qt.callLater(root.refresh); return; }
             try {
                 var result = JSON.parse(data.stdout);
-                if (result.version !== 1) throw new Error("schema");
+                if (result.version !== 2) throw new Error("schema");  // sdcx_keypad.SCHEMA
                 root.info = result;
                 if (result.requestError) root.actionError = result.requestError;
                 // The service forgets the window when it restarts: tell it again.
