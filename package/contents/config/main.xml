@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <group name="General">
+        <entry name="refreshMs" type="Int"><default>700</default><min>300</min><max>10000</max></entry>
+        <entry name="openChrome" type="Bool"><default>true</default></entry>
+        <entry name="port" type="Int"><default>8767</default><min>1024</min><max>65535</max></entry>
+        <entry name="siteDir" type="String"><default>/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline</default></entry>
+        <entry name="chromeCommand" type="String"><default>flatpak run com.google.Chrome</default></entry>
+        <entry name="wheelSwitches" type="Bool"><default>true</default></entry>
+    </group>
+</kcfg>

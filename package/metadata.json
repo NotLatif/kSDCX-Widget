@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Id": "org.kde.plasma.sdcxkeypad",
+        "Name": "Keypad Profiles",
+        "Description": "Profile number, per-profile lighting and key colours, and profile cycle limit for the SDCX HCY-K012 macro pad",
+        "Icon": "input-keyboard",
+        "Version": "1.0.0",
+        "License": "MIT",
+        "Authors": [{"Name": "Keypad Profiles contributors"}],
+        "Category": "System Information"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
