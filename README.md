@@ -58,6 +58,16 @@ sdcx-keypad web start --chrome            # web stop
 sdcx-keypad --json          # status as JSON
 ```
 
+### Instant switching from a keypad key
+
+`scripts/shortcuts.sh` registers KDE shortcuts **Ctrl+Alt+Shift+F12 → next profile** and
+**Ctrl+Alt+Shift+F11 → previous profile** (`scripts/shortcuts.sh remove` undoes it). In the
+web configurator, map a key (e.g. K4, currently ProfileSwitch on profile 1) to
+Ctrl+Alt+Shift+F12 in **every profile you use**. Key mappings are stored per profile,
+so a profile without it has no way to switch. Pressing it then switches the profile
+and applies its lighting in about 70 ms, skipping unticked profiles. There's no
+polling delay and no out-of-range profile flashing by.
+
 Settings (port, configurator folder, Chrome command, refresh rate) are in the
 widget's **Configure** dialog. The default port is **8767**. Chrome stores WebHID
 permission per origin, so it asks for the pad once for each new port.
