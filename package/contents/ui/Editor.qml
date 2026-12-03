@@ -457,22 +457,54 @@ Kirigami.ApplicationWindow {
                     Item {
                         id: pad
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 340
-                        readonly property bool sideways: window.rotation === 90 || window.rotation === 270
-                        readonly property real spanWidth: sideways ? window.bounds.h : window.bounds.w
-                        readonly property real spanHeight: sideways ? window.bounds.w : window.bounds.h
-                        readonly property real scaleFactor: Math.min(width / Math.max(1, spanWidth), height / Math.max(1, spanHeight))
+                        Layout.preferredHeight: grid.height * fit
+                        // The vendor coordinates come from a product photo: keys sit far apart.
+                        // Empty space between key columns/rows shrinks to one small gap, and a
+                        // typical key is drawn at the editor's usual 98×70 px.
+                        readonly property real gap: Kirigami.Units.smallSpacing - 1
+                        readonly property var grid: {
+                            var rects = layoutKeys.map(function(k) { return window.keyRect(k); });
+                            if (!rects.length) return {keys: [], width: 0, height: 0};
+                            function median(values) { values.sort(function(a, b) { return a - b; }); return values[Math.floor(values.length / 2)]; }
+                            // 1 px inset on every side (below) keeps touching keys apart: 100×72 → 98×70.
+                            var sx = 100 / Math.max(0.01, median(rects.map(function(r) { return r.w; })));
+                            var sy = 72 / Math.max(0.01, median(rects.map(function(r) { return r.h; })));
+                            function axis(start, size, scale) {
+                                // Merge the spans keys cover; uncovered space between them becomes one gap.
+                                var spans = rects.map(function(r) { return [r[start], r[start] + r[size]]; }).sort(function(a, b) { return a[0] - b[0]; });
+                                var segments = [];
+                                spans.forEach(function(s) {
+                                    var last = segments[segments.length - 1];
+                                    if (last && s[0] <= last[1] + 0.001) last[1] = Math.max(last[1], s[1]);
+                                    else segments.push([s[0], s[1]]);
+                                });
+                                var offset = 0;
+                                segments.forEach(function(seg) { seg.push(offset); offset += (seg[1] - seg[0]) * scale + pad.gap; });
+                                return {segments: segments, length: offset - pad.gap, at: function(v) {
+                                    var seg = segments.find(function(s) { return v >= s[0] - 0.001 && v <= s[1] + 0.001; }) || segments[0];
+                                    return seg[2] + (v - seg[0]) * scale;
+                                }};
+                            }
+                            var ax = axis("x", "w", sx), ay = axis("y", "h", sy);
+                            return {width: ax.length, height: ay.length, keys: rects.map(function(r) {
+                                var x = ax.at(r.x), y = ay.at(r.y);
+                                return {x: x, y: y, w: ax.at(r.x + r.w) - x, h: ay.at(r.y + r.h) - y};
+                            })};
+                        }
+                        // Shrink only when a big layout (a full keyboard) doesn't fit the width.
+                        readonly property real fit: grid.width > 0 ? Math.min(1, width / grid.width) : 1
                         enabled: (window.lightingMode || available) && !editor.busy
                         Repeater {
                             model: layoutKeys
                             QQC2.Button {
                                 required property var modelData
+                                required property int index
                                 readonly property int slot: modelData.index
-                                readonly property var rect: window.keyRect(modelData)
-                                x: (pad.width - pad.spanWidth * pad.scaleFactor) / 2 + rect.x * pad.scaleFactor + 1
-                                y: (pad.height - pad.spanHeight * pad.scaleFactor) / 2 + rect.y * pad.scaleFactor + 1
-                                width: Math.max(1, rect.w * pad.scaleFactor - 2)
-                                height: Math.max(1, rect.h * pad.scaleFactor - 2)
+                                readonly property var rect: pad.grid.keys[index] || {x: 0, y: 0, w: 0, h: 0}
+                                x: (pad.width - pad.grid.width * pad.fit) / 2 + rect.x * pad.fit + 1
+                                y: rect.y * pad.fit + 1
+                                width: Math.max(1, rect.w * pad.fit - 2)
+                                height: Math.max(1, rect.h * pad.fit - 2)
                                 text: "K" + (slot + 1) + (window.lightingMode ? "" : "\n" + (editor.labels[slot] || "–"))
                                 background: Rectangle {
                                     radius: Kirigami.Units.cornerRadius
