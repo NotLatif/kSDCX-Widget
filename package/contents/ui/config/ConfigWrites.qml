@@ -53,6 +53,10 @@ Kirigami.FormLayout {
         text: page.since || "–"
     }
     QQC2.Label {
+        Kirigami.FormData.label: i18n("Single-key writes:")
+        text: page.writes ? (page.writes.key || 0) : "–"
+    }
+    QQC2.Label {
         Kirigami.FormData.label: i18n("Keymap writes:")
         text: page.writes ? page.writes.keymap : "–"
     }
@@ -72,6 +76,6 @@ Kirigami.FormLayout {
         Layout.maximumWidth: Kirigami.Units.gridUnit * 24
         wrapMode: Text.WordWrap
         opacity: 0.7
-        text: i18n("Writes this widget's service sent to the keypad. The web configurator and the pad's own profile key aren't counted. Whether each write reaches the pad's flash memory is unknown.")
+        text: i18n("Writes this widget's service sent to the keypad. The pad's own profile key and other programs aren't counted. Whether each write reaches the pad's flash memory is unknown.")
     }
 }

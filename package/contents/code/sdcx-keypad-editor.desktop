@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Keypad Editor
+Comment=Edit SDCX keypad profiles, shortcuts and app rules
+Exec=sdcx-keypad-editor
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true
+DBusActivatable=true
+StartupWMClass=sdcx-keypad-editor

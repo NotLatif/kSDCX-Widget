@@ -6,8 +6,8 @@ import org.kde.kquickcontrols
 
 // Global shortcuts that switch profile instantly (no polling). They are normal
 // KDE command shortcuts ("Keypad: next/previous profile"), so they also appear
-// in System Settings → Shortcuts. Map a keypad key to the same combo in the web
-// configurator, in every profile you use.
+// in System Settings → Shortcuts. Map a keypad key to the same combo in the native
+// key editor, in every profile you use.
 Kirigami.FormLayout {
     property string cfg_nextShortcut
     property string cfg_prevShortcut
@@ -30,6 +30,6 @@ Kirigami.FormLayout {
         Layout.maximumWidth: Kirigami.Units.gridUnit * 24
         wrapMode: Text.WordWrap
         opacity: 0.7
-        text: i18n("These switch profile and apply its lighting instantly, skipping unticked profiles. To use a key on the pad, map it to the same combination in the web configurator, in every profile you use (key mappings are stored per profile).")
+        text: i18n("These switch profile and apply its lighting instantly, skipping unticked profiles. To use a key on the pad, map it to the same combination in the key editor, in every profile you use (key mappings are stored per profile).")
     }
 }

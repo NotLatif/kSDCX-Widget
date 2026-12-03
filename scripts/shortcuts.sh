@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Register (or with "remove", unregister) KDE global shortcuts that run
 # `sdcx-keypad next` / `sdcx-keypad prev`, like System Settings → Shortcuts → Command.
-# Map a keypad key to the same combo in the web configurator (in every profile you use)
+# Map a keypad key to the same combo in the key editor (in every profile you use)
 # to switch profiles instantly instead of with the keypad's own ProfileSwitch key.
 set -euo pipefail
 apps="$HOME/.local/share/applications"

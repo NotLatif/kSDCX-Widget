@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Standalone native keymap editor. Only this process requires PySide6."""
+from pathlib import Path
+import argparse
+import json
+import os
+import shlex
+import sys
+
+# Resolve the installed launcher symlink, including when started with python -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sdcx_keypad as service
+
+from PySide6.QtCore import ClassInfo, QObject, Property, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtDBus import QDBusConnection, QDBusMessage
+from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtQml import QQmlApplicationEngine
+
+
+# Match the desktop-file id and freedesktop application activation specification.
+EDITOR_BUS_NAME = "org.kde.sdcx-keypad-editor"
+EDITOR_BUS_PATH = "/org/kde/sdcx_keypad_editor"
+APPLICATION_INTERFACE = "org.freedesktop.Application"
+
+
+@ClassInfo(**{"D-Bus Interface": APPLICATION_INTERFACE})
+class WindowActivation(QObject):
+    """Expose the standard launcher protocol; KDE handles window activation."""
+
+    requested = Signal(str, str)
+
+    @Slot('QVariantMap')
+    def Activate(self, platform_data):
+        def text(key):
+            value = platform_data.get(key, "")
+            return str(value.variant() if hasattr(value, "variant") else value)
+        self.requested.emit(text("activation-token"), text("desktop-startup-id"))
+
+    @Slot('QStringList', 'QVariantMap')
+    def Open(self, uris, platform_data):
+        self.Activate(platform_data)
+
+    @Slot(str, 'QVariantList', 'QVariantMap')
+    def ActivateAction(self, action, parameters, platform_data):
+        self.Activate(platform_data)
+
+
+def claim_editor(activation, platform_data):
+    """Claim the standard app identity, or forward launch metadata to its owner."""
+    bus = QDBusConnection.sessionBus()
+    if not bus.isConnected():
+        raise RuntimeError("Cannot connect to the desktop session bus: " + bus.lastError().message())
+    if not bus.registerObject(EDITOR_BUS_PATH, activation, QDBusConnection.ExportAllSlots):
+        raise RuntimeError("Cannot export editor activation: " + bus.lastError().message())
+    if bus.registerService(EDITOR_BUS_NAME):
+        return True
+    message = QDBusMessage.createMethodCall(EDITOR_BUS_NAME, EDITOR_BUS_PATH, APPLICATION_INTERFACE, "Activate")
+    message.setArguments([platform_data])
+    reply = bus.call(message, timeout=10000)
+    if reply.type() == QDBusMessage.ErrorMessage:
+        raise RuntimeError("Cannot activate the existing editor: " + reply.errorMessage())
+    return False
+
+
+class SocketWorker(QObject):
+    finished = Signal(object)
+
+    @Slot(object)
+    def execute(self, job):
+        request, target, read_map = job
+        try:
+            reply = service.call(request)
+            if reply.get("ok") and read_map:
+                maps = service.call(dict(target, op="keymap_get"))
+                if not maps.get("ok"):
+                    reply = maps
+                else:
+                    reply["status"]["keymap"] = maps["status"].get("keymap")
+        except (OSError, ValueError) as error:
+            reply = {"ok": False, "error": "Cannot reach the keypad service: %s" % error}
+        self.finished.emit((reply, read_map))
+
+
+class Editor(QObject):
+    changed = Signal()
+    mapChanged = Signal()
+    send = Signal(object)
+
+    def __init__(self, target):
+        super().__init__()
+        self._state = {}
+        self._target = target
+        self._data = []
+        self._busy = False
+        self._polling = False
+        self._error = ""
+        self._message = ""
+        self.thread = QThread()
+        self.worker = SocketWorker()
+        self.worker.moveToThread(self.thread)
+        self.send.connect(self.worker.execute)
+        self.worker.finished.connect(self.received)
+        self.thread.finished.connect(self.worker.deleteLater)
+        self.thread.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(1500)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start()
+        QTimer.singleShot(0, lambda: self.request({"op": "status"}, True))
+
+    @Property('QVariantMap', notify=changed)
+    def state(self):
+        return self._state
+
+    @Property('QVariantMap', notify=changed)
+    def target(self):
+        return self._target
+
+    @Property('QVariantList', notify=mapChanged)
+    def keymap(self):
+        return self._data
+
+    @Property('QStringList', notify=mapChanged)
+    def labels(self):
+        return [service.binding_label(self._data[i:i + 4]) for i in range(0, len(self._data), 4)]
+
+    @Property(bool, notify=changed)
+    def busy(self):
+        return self._busy and not self._polling
+
+    @Property(str, notify=changed)
+    def error(self):
+        return self._error
+
+    @Property(str, notify=changed)
+    def message(self):
+        return self._message
+
+    @Property('QVariantMap', constant=True)
+    def choices(self):
+        return {"media": list(service.MEDIA), "mouse": list(service.MOUSE), "system": list(service.SYSTEM)}
+
+    def request(self, request, read_map=False):
+        if self._busy:
+            return
+        self._busy = True
+        self._polling = request["op"] == "status"
+        if request["op"] != "status":
+            self._error = ""
+            self._message = ""
+        self.changed.emit()
+        self.send.emit((request, dict(self._target), read_map))
+
+    @Slot(object)
+    def received(self, result):
+        reply, read_map = result
+        self._busy = False
+        self._polling = False
+        if "status" in reply:
+            self._state = reply["status"]
+        if not reply.get("ok"):
+            self._error = reply.get("error", "Request failed")
+        elif read_map:
+            self._data = self._state.get("keymap") or []
+            self.mapChanged.emit()
+        if reply.get("ok") and "backup" in self._state:
+            # File dialog returns a local URL; all file I/O stays in the editor.
+            if hasattr(self, "export_path"):
+                try:
+                    self.export_path.write_text(json.dumps(self._state["backup"], indent=2) + "\n")
+                    self._message = "Exported keymaps."
+                except OSError as error:
+                    self._error = str(error)
+                del self.export_path
+        elif hasattr(self, "export_path"):
+            del self.export_path
+        self.changed.emit()
+
+    @Slot()
+    def poll(self):
+        if not self._busy:
+            self.request({"op": "status"})
+
+    @Slot(int)
+    def selectProfile(self, profile):
+        self.select({"profile": profile})
+
+    @Slot(str)
+    def selectApp(self, app_id):
+        self.select({"app": app_id})
+
+    def select(self, target):
+        if self._busy:
+            return
+        self._target = target
+        self._data = []
+        self.mapChanged.emit()
+        self.request(dict(target, op="keymap_get"), True)
+
+    @Slot()
+    def readProfile(self):
+        self.request(dict(self._target, op="keymap_read"), True)
+
+    @Slot(int, str, str)
+    def applyKey(self, slot, kind, value):
+        try:
+            binding = service.encode_binding(kind, value)
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+            return
+        self.request(dict(self._target, op="key_set", slot=slot, binding=binding), True)
+
+    @Slot(int, int, result=str)
+    def capture(self, key, modifiers):
+        # QKeySequence gives a portable Qt name; the service maps it to USB HID.
+        sequence = QKeySequence(key | modifiers).toString(QKeySequence.PortableText)
+        try:
+            return service.binding_label(service.shortcut_binding(sequence))
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+            return ""
+
+    @Slot(int, result='QVariantMap')
+    def binding(self, slot):
+        data = self._data[slot * 4:slot * 4 + 4]
+        if len(data) != 4:
+            return {"kind": "disabled", "value": ""}
+        typ = data[0]
+        kind = {0x20: "shortcut", 0x30: "media", 0x10: "mouse", 0x40: "system",
+                0x70: "wheel", 0x13: "disabled"}.get(typ, "unknown")
+        if data == service.PROFILE_SWITCH:
+            kind = "profile_switch"
+        value = service.binding_label(data)
+        if kind == "wheel":
+            value = "up" if data[1] == 1 else "down"
+        return {"kind": kind, "value": value}
+
+    @Slot(int, str, str, result=bool)
+    def hasExit(self, slot, kind, value):
+        data = list(self._data)
+        if len(data) != service.KEYMAP_LEN:
+            return True
+        try:
+            data[slot * 4:slot * 4 + 4] = service.encode_binding(kind, value)
+        except ValueError:
+            return True
+        # Query the same sequence configured by the widget (sent at launch).
+        exits = [service.PROFILE_SWITCH]
+        sequence = self.next_sequence if self.next_sequence is not None else self._state.get("nextShortcut", "")
+        if sequence:
+            try:
+                exits.append(service.shortcut_binding(sequence))
+            except ValueError:
+                pass
+        return any(data[i:i + 4] in exits for i in range(0, len(data), 4))
+
+    @Slot(str, 'QVariant')
+    def option(self, name, value):
+        if hasattr(value, "toVariant"):
+            value = value.toVariant()
+        self.request({"op": "set_option", "options": {name: value}})
+
+    @Slot(int, bool)
+    def allowed(self, index, enabled):
+        chosen = [p["index"] for p in self._state.get("profiles", [])
+                  if (enabled if p["index"] == index else p["allowed"])]
+        if not chosen:
+            self._error = "At least one profile must stay in the cycle."
+            self.changed.emit()
+            return
+        self.request({"op": "set_allowed", "profiles": chosen})
+
+    @Slot()
+    def restoreSlot(self):
+        self.request({"op": "slot_restore"}, True)
+
+    @Slot()
+    def addWindow(self):
+        self.request({"op": "app_add"}, True)
+
+    @Slot()
+    def addDefault(self):
+        self.request({"op": "app_add_default"})
+
+    @Slot(str, 'QVariant')
+    def setLight(self, field, value):
+        if hasattr(value, "toVariant"):
+            value = value.toVariant()
+        self.request(dict(self._target, op="set_light", **{field: value}))
+
+    @Slot(int, str)
+    def setColor(self, key, color):
+        fields = {"colors": [color] * 12} if key < 0 else {"key": key, "color": color}
+        self.request(dict(self._target, op="set_keys", **fields))
+
+    @Slot(str)
+    def lightingAction(self, op):
+        if op in ("capture", "forget"):
+            self.request(dict(self._target, op=op))
+
+    @Slot(str)
+    def run(self, command):
+        # Adapter for the shared AppRow; never execute shell input.
+        try:
+            tokens = shlex.split(command)
+            if len(tokens) < 4 or tokens[0] != "app" or tokens[2] != "--id":
+                raise ValueError("Invalid app command")
+            action, app_id = tokens[1], tokens[3]
+            if action == "set" and len(tokens) == 6:
+                field = {"app-id": "appId"}.get(tokens[4][2:], tokens[4][2:])
+                value = tokens[5] == "1" if field == "enabled" else tokens[5]
+                request = {"op": "app_update", "id": app_id, "fields": {field: value}}
+            elif action in ("up", "down"):
+                request = {"op": "app_move", "id": app_id, "delta": -1 if action == "up" else 1}
+            elif action == "delete":
+                if self._target.get("app") == app_id:
+                    self._target = {"profile": self._state.get("lastProfile") or 0}
+                request = {"op": "app_delete", "id": app_id}
+            else:
+                raise ValueError("Invalid app action")
+            self.request(request, True)
+        except ValueError as error:
+            self._error = str(error)
+            self.changed.emit()
+
+    @Slot(str, bool)
+    def copyFrom(self, value, lighting):
+        source = json.loads(value)
+        self.request({"op": "lighting_copy" if lighting else "keymap_copy", "source": source, "target": self._target}, not lighting)
+
+    @Slot(QUrl)
+    def exportFile(self, url):
+        if self._busy or not url.isLocalFile():
+            return
+        self.export_path = Path(url.toLocalFile())
+        self.request({"op": "keymap_export"})
+
+    @Slot(QUrl)
+    def importFile(self, url):
+        if self._busy or not url.isLocalFile():
+            return
+        try:
+            document = json.loads(Path(url.toLocalFile()).read_text())
+        except (OSError, ValueError) as error:
+            self._error = str(error)
+            self.changed.emit()
+            return
+        self.request({"op": "keymap_import", "backup": document}, True)
+
+    def close(self):
+        self.timer.stop()
+        self.thread.quit()
+        self.thread.wait()  # a socket call has a bounded timeout; keep worker alive until it returns
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", type=int, default=1)
+    parser.add_argument("--app")
+    parser.add_argument("--rotation", type=int, choices=(0, 90, 180, 270), default=0)
+    parser.add_argument("--next-shortcut")
+    args = parser.parse_args()
+    # Qt may consume startup environment variables during application creation.
+    platform_data = {key: os.environ[env] for key, env in (
+        ("activation-token", "XDG_ACTIVATION_TOKEN"),
+        ("desktop-startup-id", "DESKTOP_STARTUP_ID"),
+    ) if os.environ.get(env)}
+    app = QGuiApplication(sys.argv[:1])
+    app.setApplicationName("sdcx-keypad-editor")
+    app.setDesktopFileName("org.kde.sdcx-keypad-editor")
+    app.setApplicationDisplayName("Keypad Editor")
+    activation = WindowActivation()
+    try:
+        if not claim_editor(activation, platform_data):
+            return 0
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    editor = Editor({"app": args.app} if args.app else {"profile": args.profile - 1})
+    editor.next_sequence = args.next_shortcut
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("editor", editor)
+    engine.rootContext().setContextProperty("editorActivation", activation)
+    engine.rootContext().setContextProperty("initialRotation", args.rotation)
+    engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parent.parent / "ui/Editor.qml")))
+    if not engine.rootObjects():
+        editor.close()
+        return 1
+    app.aboutToQuit.connect(editor.close)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

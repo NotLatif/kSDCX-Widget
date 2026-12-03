@@ -16,7 +16,6 @@ PlasmoidItem {
     readonly property bool serviceUp: !!info && info.service === true
     readonly property bool connected: serviceUp && !!info.connected && typeof info.profile === "number"
     readonly property bool paused: serviceUp && !!info.paused
-    readonly property bool webRunning: serviceUp && !!info.web && !!info.web.running
     readonly property var active: connected ? info.profiles[info.profile] : null
     readonly property var activeApp: serviceUp && info.activeApp && info.apps
         ? info.apps.find(function(a) { return a.id === info.activeApp; }) || null : null
@@ -32,7 +31,7 @@ PlasmoidItem {
     function windowAt(index) {
         if (!index || !index.valid) return null;
         var appId = tasks.data(index, TaskManager.AbstractTasksModel.AppId) || "";
-        if (!appId || appId === "org.kde.plasmashell") return null;
+        if (!appId || appId === "org.kde.plasmashell" || appId === "org.kde.sdcx-keypad-editor" || appId === "sdcx-keypad-editor") return null;
         return {
             appId: appId,
             name: tasks.data(index, TaskManager.AbstractTasksModel.AppName) || appId,
@@ -113,25 +112,30 @@ PlasmoidItem {
     }
     function setAllKeys(color) { run("keys" + targetArg() + " --all " + shellQuote(color)); }
     function setOption(name, value) { run("option " + name + " " + shellQuote(value)); }
-    function startWeb() { run("web start" + (Plasmoid.configuration.openChrome ? " --chrome" : "")); }
-    function stopWeb() { run("web stop"); }
-    function openWeb() { run("web open"); }
+    function editKeys(app) {
+        // Use the same native activation as the task manager, across all desktops
+        // and activities. This also works for an editor started before an upgrade.
+        for (var row = 0; row < tasks.count; ++row) {
+            var index = tasks.index(row, 0);
+            var appId = String(tasks.data(index, TaskManager.AbstractTasksModel.AppId) || "");
+            if (appId === "org.kde.sdcx-keypad-editor" || appId === "sdcx-keypad-editor") {
+                root.expanded = false;
+                tasks.requestActivate(index);
+                return;
+            }
+        }
+        var path = codePath().replace(/sdcx_keypad\.py$/, "sdcx_keypad_editor.py");
+        var target = app ? " --app " + shellQuote(app.id) : connected ? " --profile " + (info.profile + 1) : "";
+        runShell("kstart --desktopfile org.kde.sdcx-keypad-editor -- python3 " + shellQuote(path) + target + " --rotation " + Plasmoid.configuration.keyRotation
+                 + " --next-shortcut " + shellQuote(Plasmoid.configuration.nextShortcut) + " >/dev/null 2>&1 &");
+    }
     function startService() {
         runShell("systemctl --user start sdcx-keypad.service # " + Date.now());
         actionError = "";
     }
-    function pushSettings() {
-        if (!serviceUp) return;
-        var c = Plasmoid.configuration;
-        if (info.web.port !== c.port) setOption("port", c.port);
-        if (info.web.siteDir !== c.siteDir) setOption("siteDir", c.siteDir);
-        if (info.web.chromeCommand !== c.chromeCommand) setOption("chromeCommand", c.chromeCommand);
-    }
-
     function statusLine() {
         if (!info) return i18n("Reading keypad…");
         if (!serviceUp) return i18n("Background service is not running.");
-        if (info.pauseReason === "web") return i18n("Paused: web configurator open");
         if (info.pauseReason === "manual") return i18n("Paused");
         if (!connected) return info.error || i18n("Keypad not connected");
         if (activeApp) return i18n("%1 · app slot, profile %2", activeApp.name, info.profile + 1);
@@ -161,10 +165,10 @@ PlasmoidItem {
             onTriggered: root.step(-1)
         },
         PlasmaCore.Action {
-            text: root.webRunning ? i18n("Stop Web Configurator") : i18n("Start Web Configurator")
-            icon.name: root.webRunning ? "media-playback-stop" : "internet-web-browser"
+            text: i18n("Open editor…")
+            icon.name: "input-keyboard"
             enabled: root.serviceUp
-            onTriggered: root.webRunning ? root.stopWeb() : root.startWeb()
+            onTriggered: root.editKeys(root.activeApp)
         }
     ]
 
@@ -215,15 +219,15 @@ PlasmoidItem {
     }
     Connections {
         target: Plasmoid.configuration
-        function onPortChanged() { root.pushSettings(); }
-        function onSiteDirChanged() { root.pushSettings(); }
-        function onChromeCommandChanged() { root.pushSettings(); }
-        function onAppDebounceMsChanged() { root.pushSettings(); }
         function onNextShortcutChanged() { root.run("shortcut next " + root.shellQuote(Plasmoid.configuration.nextShortcut)); }
         function onPrevShortcutChanged() { root.run("shortcut prev " + root.shellQuote(Plasmoid.configuration.prevShortcut)); }
     }
-    property bool settingsPushed: false
-    onServiceUpChanged: if (serviceUp && !settingsPushed) { settingsPushed = true; pushSettings(); }
+    function syncShortcuts() {
+        if (!serviceUp) return;
+        if (info.nextShortcut !== Plasmoid.configuration.nextShortcut) setOption("nextShortcut", Plasmoid.configuration.nextShortcut);
+        if (info.prevShortcut !== Plasmoid.configuration.prevShortcut) setOption("prevShortcut", Plasmoid.configuration.prevShortcut);
+    }
+    onServiceUpChanged: if (serviceUp) syncShortcuts()
     Component.onCompleted: {
         // Carry over the old 180° toggle to the 90°-step rotation.
         if (Plasmoid.configuration.rotateKeys) {

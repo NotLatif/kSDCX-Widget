@@ -6,7 +6,7 @@ One file, Python standard library only:
 * ``daemon``  - background service (systemd --user). Owns the keypad's vendor
   HID interface, watches the active profile, keeps a lighting record and a
   per-key colour palette for every profile, enforces the allowed-profile cycle,
-  and runs the local web configurator on demand.
+  and edits profile and app keymaps.
 * every other sub-command is a small client that talks to the daemon over a
   Unix socket; ``--json`` output is what the Plasma widget reads.
 
@@ -47,16 +47,14 @@ RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 SOCKET_PATH = os.path.join(RUNTIME_DIR, "sdcx-keypad.sock")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "sdcx-keypad")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
-DEFAULT_SITE = "/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline"
 DEFAULTS = {
     "version": SCHEMA,
     "allowed": [],             # zero-based profiles in the cycle; empty = all
     "autoApply": True,         # apply a profile's saved lighting when it becomes active
     "followPad": True,         # lighting changed on the pad itself is saved to the active profile
     "pollMs": 300,
-    "port": 8767,
-    "siteDir": DEFAULT_SITE,
-    "chromeCommand": "flatpak run com.google.Chrome",
+    "nextShortcut": "Ctrl+Alt+Shift+F12",
+    "prevShortcut": "Ctrl+Alt+Shift+F11",
     "lastCount": 6,
     # The firmware blinks key 1 once per profile number after a switch and leaves it
     # black afterwards; lighting is re-sent once the blinking should be over.
@@ -70,7 +68,8 @@ DEFAULTS = {
     "appSlot": 5,              # zero-based profile used for app keymaps
     "appDebounceMs": 700,      # window must keep focus this long before switching
     "lastProfile": None,       # last profile picked by the user (fallback)
-    "writes": {"keymap": 0, "light": 0, "rgb": 0, "profile": 0},
+    "keymaps": {},            # verified profile keymaps, never transient app maps
+    "writes": {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0},
     "writesSince": "",
     "slotBackups": {},         # "5": keymap the slot profile had before app keymaps replaced it
 }
@@ -125,7 +124,7 @@ class Keypad:
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.notified = False
         self.foreign_at = 0.0     # last time we saw a reply we did not ask for
-        self.writes = {"keymap": 0, "light": 0, "rgb": 0, "profile": 0}   # since last collected
+        self.writes = {"key": 0, "keymap": 0, "light": 0, "rgb": 0, "profile": 0}   # since last collected
 
     def close(self) -> None:
         if self.fd is not None:
@@ -207,10 +206,22 @@ class Keypad:
         data: list[int] = []
         for offset in (0, 56):
             r = self.command(CMD_KEYMAP_GET, 58, offset & 255, offset >> 8, 0, 0, reply=CMD_KEYMAP_GET - 1)
+            if len(r) < 64:
+                raise DeviceError("Incomplete keymap reply; cache not updated.")
             data += list(r[8:64])
         return data[:KEYMAP_LEN]
 
+    def set_key(self, slot: int, binding: list[int]) -> None:
+        slot = clamp(slot, 0, 22)
+        if not valid_bytes(binding, 4):
+            raise ValueError("A binding must contain four bytes.")
+        offset = slot * 4
+        self.writes["key"] += 1
+        self.command(0x10, 7, offset & 255, offset >> 8, 0, 0, 0, *binding)
+
     def set_keymap(self, data: list[int]) -> None:
+        if not valid_bytes(data, KEYMAP_LEN):
+            raise ValueError("A keymap must contain 92 bytes.")
         # Same chunking as the vendor app's setKeyInfos: 56 bytes, then the rest.
         self.writes["keymap"] += 1
         self.command(CMD_KEYMAP_SET, 59, 0, 0, 0, 0, 0, *data[:56])
@@ -223,7 +234,113 @@ class Keypad:
 # --------------------------------------------------------------------------- helpers
 
 def valid_bytes(value, length: int) -> bool:
-    return isinstance(value, list) and len(value) == length and all(isinstance(b, int) and 0 <= b <= 255 for b in value)
+    return isinstance(value, list) and len(value) == length and all(type(b) is int and 0 <= b <= 255 for b in value)
+
+
+# USB HID usages. Keep this table Qt-free so the service needs only Python.
+HID_KEYS = {chr(65 + n): 4 + n for n in range(26)}
+HID_KEYS.update({str(n): 29 + n for n in range(1, 10)})
+HID_KEYS.update({"0": 39, "Return": 40, "Escape": 41, "Backspace": 42, "Tab": 43,
+                 "Space": 44, "-": 45, "=": 46, "[": 47, "]": 48, "\\": 49,
+                 ";": 51, "'": 52, "`": 53, ",": 54, ".": 55, "/": 56,
+                 "CapsLock": 57, "Print": 70, "ScrollLock": 71, "Pause": 72,
+                 "Insert": 73, "Home": 74, "PgUp": 75, "Delete": 76,
+                 "End": 77, "PgDown": 78, "Right": 79, "Left": 80, "Down": 81,
+                 "Up": 82, "NumLock": 83, "Menu": 101})
+HID_KEYS.update({"F%d" % n: 57 + n if n <= 12 else 91 + n for n in range(1, 25)})
+HID_KEYS.update({"Num/": 84, "Num*": 85, "Num-": 86, "Num+": 87, "Enter": 88,
+                 **{"Num%d" % n: 88 + n for n in range(1, 10)}, "Num0": 98, "Num.": 99})
+HID_NAMES = {v: k for k, v in HID_KEYS.items()}
+HID_MODS = {"Ctrl": 1, "Shift": 2, "Alt": 4, "Meta": 8,
+            "RightCtrl": 16, "RightShift": 32, "RightAlt": 64, "RightMeta": 128}
+MEDIA = {"Volume up": 233, "Volume down": 234, "Mute": 226, "Play/Pause": 205,
+         "Stop": 183, "Next track": 181, "Previous track": 182, "Play": 176,
+         "Pause": 177, "Eject": 184, "Calculator": 402, "Browser home": 547}
+MOUSE = {"Left": 1, "Right": 2, "Middle": 4, "Back": 8, "Forward": 16}
+SYSTEM = {"Power": 1, "Sleep": 2, "Wake": 4}
+PROFILE_SWITCH = [0x1f, 19, 0, 0]
+# Vendor 0816_2473.json: unused slots 12-15 and 22 must survive edits/copies.
+DIAL_SLOTS = [[18, 16, 17], [21, 19, 20]]  # counterclockwise, press, clockwise
+
+
+def shortcut_binding(sequence: str) -> list[int]:
+    sequence = sequence.strip()
+    if not sequence or ", " in sequence:
+        raise ValueError("Use one key or one simultaneous shortcut.")
+    parts = sequence.split("+")
+    if sequence.endswith("++"):
+        parts = parts[:-2] + ["+"]
+    mods = 0
+    keypad = False
+    for part in parts[:-1]:
+        if part.strip().lower() == "num":
+            keypad = True
+            continue
+        match = next((v for k, v in HID_MODS.items() if k.lower() == part.strip().lower()), None)
+        if match is None:
+            raise ValueError("Unsupported modifier: %s." % part)
+        mods |= match
+    name = parts[-1].strip()
+    aliases = {"esc": "Escape", "space": "Space", "del": "Delete", "ins": "Insert",
+               "pgup": "PgUp", "pgdown": "PgDown"}
+    name = aliases.get(name.lower(), name)
+    if keypad:
+        name = "Enter" if name in ("Return", "Enter") else "Num" + name
+    usage = next((v for k, v in HID_KEYS.items() if k.lower() == name.lower()), None)
+    if usage is None:
+        raise ValueError("Unsupported HID key: %s. Use an unshifted key name and explicit modifiers." % name)
+    return [0x20, mods, usage, 0]
+
+
+def encode_binding(kind: str, value=None) -> list[int]:
+    if kind == "shortcut":
+        return shortcut_binding(str(value))
+    if kind == "profile_switch":
+        return list(PROFILE_SWITCH)
+    if kind == "disabled":
+        return [0x13, 0, 0, 0]
+    if kind == "wheel":
+        if value not in ("up", "down"):
+            raise ValueError("Wheel must be up or down.")
+        return [0x70, 1 if value == "up" else 255, 0, 0]
+    tables = {"media": (0x30, MEDIA), "mouse": (0x10, MOUSE), "system": (0x40, SYSTEM)}
+    if kind not in tables or value not in tables[kind][1]:
+        raise ValueError("Unknown binding choice.")
+    typ, table = tables[kind]
+    usage = table[value]
+    return [typ, usage & 255, usage >> 8, 0]
+
+
+def validate_binding(data) -> None:
+    if not valid_bytes(data, 4):
+        raise ValueError("A binding must contain four bytes.")
+    typ, a, b, c = data
+    valid = (typ == 0x20 and b in HID_NAMES and c == 0
+             or typ == 0x30 and (a | b << 8) in MEDIA.values() and c == 0
+             or typ == 0x10 and a in MOUSE.values() and b == c == 0
+             or typ == 0x40 and a in SYSTEM.values() and b == c == 0
+             or typ == 0x70 and a in (1, 255) and b == c == 0
+             or data == PROFILE_SWITCH or data == [0x13, 0, 0, 0])
+    if not valid:
+        raise ValueError("Unsupported binding; existing unknown bindings can be copied or backed up unchanged.")
+
+
+def binding_label(data: list[int]) -> str:
+    typ, a, b, c = data
+    if typ == 0x20 and b in HID_NAMES and c == 0:
+        return "+".join([k for k, v in HID_MODS.items() if a & v] + [HID_NAMES[b]])
+    if data == PROFILE_SWITCH:
+        return "Profile switch"
+    if typ == 0x13:
+        return "Nothing"
+    if typ == 0x60:
+        return "M%d" % a
+    if typ == 0x70 and a in (1, 255):
+        return "Wheel " + ("up" if a == 1 else "down")
+    for tag, table in ((0x30, MEDIA), (0x10, MOUSE), (0x40, SYSTEM)):
+        if typ == tag:
+            return next((k for k, v in table.items() if v == a | b << 8), "Unknown")
+    return "Unknown (%s)" % " ".join("%02X" % n for n in data)
 
 
 def decode_light(record: list[int]) -> dict:
@@ -332,7 +449,7 @@ def desktop_icon(app_id: str, launcher: str = "") -> str:
 
 
 def rule_matches(rule: dict, window: dict, names_cache: dict) -> bool:
-    if not rule.get("enabled", True) or not window:
+    if rule.get("default") or not rule.get("enabled", True) or not window:
         return False
     if rule.get("appId") and rule["appId"].lower() != str(window.get("appId", "")).lower():
         return False
@@ -362,14 +479,12 @@ class Daemon:
         self.device_light: list[int] | None = None
         self.device_rgb: list[int] | None = None
         self.manual_pause = False
-        self.web: subprocess.Popen | None = None
         self.error = ""
         self.event = ""
         self.next_poll = 0.0
         self.next_connect = 0.0
         self.ignore_notify_until = 0.0
         self.failures = 0
-        self.after_web = False
         self.refresh_times: list[float] = []   # when to re-send lighting after a switch
         self.foreign = ""          # who else is using the keypad, if anyone
         self.warning = ""
@@ -415,12 +530,16 @@ class Daemon:
                 continue
             clean = {k: rule.get(k, "") for k in ("id", "name", "icon", "appId", "title", "process", "seenTitle")}
             clean["enabled"] = bool(rule.get("enabled", True))
+            clean["default"] = bool(rule.get("default", False))
             clean["seenProcesses"] = [str(n) for n in rule.get("seenProcesses") or []][:8]
             for key, length in (("keymap", KEYMAP_LEN), ("light", 11), ("rgb", RGB_LEN)):
                 if valid_bytes(rule.get(key), length):
                     clean[key] = rule[key]
             apps.append(clean)
         config["apps"] = apps
+        maps = config.get("keymaps")
+        config["keymaps"] = {str(k): v for k, v in (maps.items() if isinstance(maps, dict) else [])
+                             if str(k).isdigit() and 0 <= int(k) < 16 and valid_bytes(v, KEYMAP_LEN)}
         writes = config.get("writes") if isinstance(config.get("writes"), dict) else {}
         config["writes"] = {k: int(writes.get(k, 0) or 0) for k in DEFAULTS["writes"]}
         backups = config.get("slotBackups") if isinstance(config.get("slotBackups"), dict) else {}
@@ -444,12 +563,8 @@ class Daemon:
 
     # state -------------------------------------------------------------------
     @property
-    def web_running(self) -> bool:
-        return self.web is not None and self.web.poll() is None
-
-    @property
     def paused(self) -> bool:
-        return self.manual_pause or self.web_running
+        return self.manual_pause
 
     @property
     def slot(self) -> int:
@@ -502,7 +617,7 @@ class Daemon:
 
     def require_pad(self) -> Keypad:
         if self.paused:
-            raise DeviceError("Paused while the web configurator is running." if self.web_running else "Paused.")
+            raise DeviceError("Paused.")
         if not self.pad:
             raise DeviceError("Keypad not connected.")
         return self.pad
@@ -528,20 +643,12 @@ class Daemon:
         self.error = ""
         self.event = "Connected (%s)." % node
         self.profile = None
-        if self.apps_active and info["profile"] == self.slot and not self.after_web:
-            # Left on the app slot (e.g. service restart): let window matching decide.
+        if self.apps_active and info["profile"] == self.slot:
             self.profile = self.slot
             self.pending = None
             self.evaluate()
             return
-        if self.after_web:
-            # Keep lighting edited in the web configurator instead of overwriting it.
-            self.after_web = False
-            self.on_profile(info["profile"], None, apply=False)
-            if self.config["followPad"]:
-                self.capture(source="configurator")
-        else:
-            self.on_profile(info["profile"], None, apply=True)
+        self.on_profile(info["profile"], None, apply=True)
 
     def poll(self) -> None:
         if self.paused:
@@ -614,6 +721,7 @@ class Daemon:
         else:
             self.event = "Profile %d active." % (profile + 1)
         self.profile = profile
+        self.cache_keymap()
         if profile in allowed and self.config["lastProfile"] != profile:
             self.config["lastProfile"] = profile
             self.save_config()
@@ -633,9 +741,12 @@ class Daemon:
         last = self.config["lastProfile"]
         return last if isinstance(last, int) and last in allowed else allowed[0]
 
+    def default_app(self) -> dict | None:
+        return next((r for r in self.config["apps"] if r.get("default") and r.get("enabled", True)), None)
+
     def match_window(self) -> dict | None:
         if not self.window:
-            return None
+            return self.default_app()
         cache = {}
         pid = int(self.window.get("pid") or 0)
         cached = self.names_cache.get(pid)
@@ -649,7 +760,7 @@ class Daemon:
         for rule in self.config["apps"]:
             if rule_matches(rule, self.window, cache):
                 return rule
-        return None
+        return self.default_app()
 
     def evaluate(self) -> None:
         """Pick the context for the focused window; switch once it has been stable."""
@@ -659,7 +770,7 @@ class Daemon:
             if self.app is not None:
                 self.switch_context(None)
             return
-        if self.window_key is None or self.window_key == self.suspended_key:
+        if (self.window_key is None and self.default_app() is None) or (self.window_key is not None and self.window_key == self.suspended_key):
             self.pending = None
             return
         rule = self.match_window()
@@ -711,6 +822,8 @@ class Daemon:
                 self.profile = target
                 self.schedule_refresh(target)
             self.event = "Profile %d active (no app rule matches)." % (target + 1)
+        if rule is None:
+            self.cache_keymap()
         if self.config["autoApply"]:
             self.apply()
 
@@ -776,7 +889,7 @@ class Daemon:
         record = self.context_record(create=True)
         record["light"], record["rgb"] = list(self.device_light), list(self.device_rgb)
         self.save_config()
-        origin = {"keypad": "lighting changed on the keypad", "configurator": "lighting from the web configurator"}
+        origin = {"keypad": "lighting changed on the keypad"}
         self.event = "Saved %s to %s." % (origin.get(source, "the current lighting"), self.context_name())
 
     def target(self, request: dict) -> tuple[dict, bool]:
@@ -796,50 +909,189 @@ class Daemon:
     def fill_record(self, record: dict) -> dict:
         """Start an unsaved record from the keypad's current lighting."""
         if "light" not in record or "rgb" not in record:
-            pad = self.require_pad()
-            record.setdefault("light", self.device_light or pad.light())
-            record.setdefault("rgb", self.device_rgb or pad.rgb())
+            record.setdefault("light", list(self.device_light or (self.pad.light() if self.pad and not self.paused else [1, 0, 0, 4, 2, 0, 0, 0, 0, 0, 255])))
+            record.setdefault("rgb", list(self.device_rgb or (self.pad.rgb() if self.pad and not self.paused else [255] * RGB_LEN)))
         return record
 
-    # web configurator --------------------------------------------------------
-    def web_start(self) -> None:
-        if self.web_running:
-            return
-        site = self.config["siteDir"]
-        if not os.path.isfile(os.path.join(site, "index.html")):
-            raise ValueError("Configurator not found in %s." % site)
-        port = int(self.config["port"])
-        probe = socket.socket()
-        try:
-            probe.bind(("127.0.0.1", port))
-        except OSError:
-            raise ValueError("Port %d is already in use; choose another in the widget settings." % port)
-        finally:
-            probe.close()
-        # Release the keypad first so the browser's WebHID session has it alone.
-        self.disconnect()
-        self.web = subprocess.Popen(
-            [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", site],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        time.sleep(0.4)
-        if self.web.poll() is not None:
-            self.web = None
-            raise ValueError("The web server exited immediately.")
-        self.event = "Web configurator running; keypad control paused."
+    # keymaps -----------------------------------------------------------------
+    def editable_pad(self) -> Keypad:
+        pad = self.require_pad()
+        other = holders(pad.path)
+        if other:
+            raise DeviceError("Another program is using the keypad: %s. Close it before editing." % other)
+        self.check_foreign()
+        if self.foreign:
+            raise DeviceError("Another program is using the keypad: %s." % self.foreign)
+        return pad
 
-    def web_stop(self) -> None:
-        if self.web:
-            if self.web.poll() is None:
-                self.web.terminate()
+    def cache_keymap(self) -> None:
+        if self.pad and self.profile is not None and self.app is None:
+            # The app slot may still contain the last app after leaving it.
+            key = str(self.profile)
+            data = self.config["slotBackups"].get(key)
+            if data is None:
+                if self.pad.config()["profile"] != self.profile:
+                    return
+                data = self.pad.keymap()
+                if self.pad.config()["profile"] != self.profile:
+                    return
+            if self.config["keymaps"].get(key) != data:
+                self.config["keymaps"][key] = list(data)
+                self.save_config()
+
+    def keymap_get(self, target: dict) -> list[int] | None:
+        if target.get("app"):
+            return self.find_app(target["app"]).get("keymap")
+        profile = clamp(target.get("profile", self.profile), 0, self.count - 1)
+        if profile == self.profile and self.app is None:
+            self.cache_keymap()
+        return self.config["slotBackups"].get(str(profile)) or self.config["keymaps"].get(str(profile))
+
+    def select_for_edit(self, profile: int) -> Keypad:
+        pad = self.editable_pad()
+        self.app = None
+        self.pending = None
+        self.suspended_key = self.window_key
+        if pad.config()["profile"] != profile:
+            pad.set_profile(profile)
+        actual = pad.config()["profile"]
+        self.profile = actual
+        if actual != profile:
+            raise DeviceError("Could not activate profile %d; keymap not written." % (profile + 1))
+        self.schedule_refresh(profile)
+        if self.config["autoApply"]:
+            self.apply()
+        return pad
+
+    def write_binding(self, pad: Keypad, slot: int, binding: list[int], profile: int) -> list[int]:
+        data = pad.keymap()
+        if pad.config()["profile"] != profile:
+            raise DeviceError("The active profile changed while reading; key not written.")
+        if data[slot * 4:slot * 4 + 4] != binding:
+            pad.set_key(slot, binding)
+            data = pad.keymap()
+            if pad.config()["profile"] != profile or data[slot * 4:slot * 4 + 4] != binding:
+                raise DeviceError("Key did not verify after writing; read it again before retrying.")
+        return data
+
+    def key_set(self, request: dict) -> None:
+        slot = clamp(request["slot"], 0, 22)
+        binding = request["binding"]
+        validate_binding(binding)
+        if request.get("app"):
+            rule = self.find_app(request["app"])
+            if not valid_bytes(rule.get("keymap"), KEYMAP_LEN):
+                raise ValueError("Copy a keymap to this app first.")
+            data = list(rule["keymap"])
+            data[slot * 4:slot * 4 + 4] = binding
+            if rule is self.app:
+                pad = self.editable_pad()
+                if pad.config()["profile"] != self.slot:
+                    raise DeviceError("The app slot is no longer active; key not written.")
+                self.slot_keymap = self.write_binding(pad, slot, binding, self.slot)
+            rule["keymap"] = data
+        else:
+            profile = clamp(request.get("profile", self.profile), 0, self.count - 1)
+            if str(profile) in self.config["slotBackups"]:
+                raise ValueError("Restore this profile's slot keymap before editing it, or edit the app instead.")
+            pad = self.select_for_edit(profile)
+            self.config["keymaps"].pop(str(profile), None)
+            self.config["keymaps"][str(profile)] = self.write_binding(pad, slot, binding, profile)
+        self.collect_writes(force=True)
+        self.event = "Saved key %d." % (slot + 1)
+
+    def replace_keymap(self, target: dict, data: list[int]) -> None:
+        if not valid_bytes(data, KEYMAP_LEN):
+            raise ValueError("A keymap must contain 92 bytes.")
+        if target.get("app"):
+            rule = self.find_app(target["app"])
+            if rule is self.app:
+                pad = self.editable_pad()
+                if pad.config()["profile"] != self.slot:
+                    raise DeviceError("The app slot is no longer active.")
+                current = pad.keymap()
+                if pad.config()["profile"] != self.slot:
+                    raise DeviceError("The app slot changed while reading; keymap not written.")
+                if current != data:
+                    pad.set_keymap(data)
+                if pad.config()["profile"] != self.slot:
+                    raise DeviceError("The profile changed during keymap verification.")
+                self.slot_keymap = list(data)
+            rule["keymap"] = list(data)
+        else:
+            profile = clamp(target["profile"], 0, self.count - 1)
+            if str(profile) in self.config["slotBackups"]:
+                raise ValueError("Restore the app slot's keymap before replacing it.")
+            pad = self.select_for_edit(profile)
+            self.config["keymaps"].pop(str(profile), None)
+            current = pad.keymap()
+            if pad.config()["profile"] != profile:
+                raise DeviceError("The profile changed while reading; keymap not written.")
+            if current != data:
+                pad.set_keymap(data)
+            if pad.config()["profile"] != profile:
+                raise DeviceError("The profile changed during keymap verification.")
+            self.config["keymaps"][str(profile)] = list(data)
+        self.collect_writes(force=True)
+
+    def export_keymaps(self) -> dict:
+        return {"format": "sdcx-keymaps", "version": 1,
+                "profiles": dict(self.config["keymaps"], **self.config["slotBackups"]),
+                "apps": [dict(r) for r in self.config["apps"]]}
+
+    def import_keymaps(self, document: dict) -> None:
+        # Validate the entire document before any hardware or config mutation.
+        if not isinstance(document, dict) or document.get("format") != "sdcx-keymaps" or document.get("version") != 1:
+            raise ValueError("Not a supported SDCX keymap backup.")
+        profiles, apps = document.get("profiles"), document.get("apps")
+        if not isinstance(profiles, dict) or not isinstance(apps, list):
+            raise ValueError("Backup needs profiles and apps.")
+        for key, data in profiles.items():
+            if not str(key).isdigit() or str(int(key)) != key or not 0 <= int(key) < self.count or not valid_bytes(data, KEYMAP_LEN):
+                raise ValueError("Invalid profile keymap in backup: %s." % key)
+            if key in self.config["slotBackups"]:
+                raise ValueError("Restore the app slot before importing profile %d." % (int(key) + 1))
+        ids = set()
+        default_ids = {r["id"] for r in self.config["apps"] if r.get("default")}
+        for rule in apps:
+            if not isinstance(rule, dict) or not isinstance(rule.get("id"), str) or not rule["id"] or rule["id"] in ids:
+                raise ValueError("Invalid or duplicate app id in backup.")
+            ids.add(rule["id"])
+            default_ids.discard(rule["id"])
+            if rule.get("default"):
+                default_ids.add(rule["id"])
+            if len(default_ids) > 1:
+                raise ValueError("Only one default app configuration is allowed.")
+            for field in ("name", "appId", "title", "process", "icon"):
+                if not isinstance(rule.get(field, ""), str):
+                    raise ValueError("Invalid app field: %s." % field)
+            if rule.get("title"):
                 try:
-                    self.web.wait(3)
-                except subprocess.TimeoutExpired:
-                    self.web.kill()
-            self.web = None
-            self.after_web = True
-            self.event = "Web configurator stopped."
-            self.next_connect = 0
-            self.next_poll = 0
+                    re.compile(rule["title"])
+                except re.error as error:
+                    raise ValueError("Invalid title pattern: %s" % error)
+            for field, length in (("keymap", KEYMAP_LEN), ("light", 11), ("rgb", RGB_LEN)):
+                if field in rule and not valid_bytes(rule[field], length):
+                    raise ValueError("Invalid app %s." % field)
+        if profiles:
+            self.editable_pad()
+        for key, data in profiles.items():
+            self.replace_keymap({"profile": int(key)}, data)
+        # Merge by id, preserving rules absent from the backup.
+        for rule in apps:
+            clean = {k: rule.get(k, "") for k in ("id", "name", "appId", "title", "process", "icon")}
+            clean["enabled"] = bool(rule.get("enabled", True))
+            clean["default"] = bool(rule.get("default", False))
+            clean.update({k: list(rule[k]) for k in ("keymap", "light", "rgb") if k in rule})
+            existing = next((r for r in self.config["apps"] if r["id"] == rule["id"]), None)
+            if existing is not None:
+                if existing is self.app and "keymap" in clean:
+                    self.replace_keymap({"app": existing["id"]}, clean["keymap"])
+                existing.update(clean)
+            else:
+                self.config["apps"].append(clean)
+        self.save_config()
+        self.event = "Imported keymaps."
 
     # status ------------------------------------------------------------------
     def writes_total(self) -> dict:
@@ -858,24 +1110,23 @@ class Daemon:
                 "allowed": index in self.allowed(),
                 "slot": self.apps_active and index == self.slot,
                 "hasLight": "light" in record, "hasKeys": "rgb" in record,
+                "hasKeymap": str(index) in self.config["keymaps"] or str(index) in self.config["slotBackups"],
                 "light": decode_light(record["light"]) if "light" in record else None,
                 "keys": keys_hex(record["rgb"]) if "rgb" in record else None,
             })
         return {
             "version": SCHEMA, "service": True,
             "connected": self.pad is not None, "paused": self.paused,
-            "pauseReason": "web" if self.web_running else ("manual" if self.manual_pause else ""),
+            "pauseReason": "manual" if self.manual_pause else "",
             "profile": self.profile, "count": self.count, "firmware": self.firmware,
             "allowed": self.config["allowed"], "autoApply": self.config["autoApply"],
             "followPad": self.config["followPad"],
+            "nextShortcut": self.config["nextShortcut"], "prevShortcut": self.config["prevShortcut"],
             "device": {
                 "light": decode_light(self.device_light) if self.device_light else None,
                 "keys": keys_hex(self.device_rgb) if self.device_rgb else None,
             },
             "profiles": profiles,
-            "web": {"running": self.web_running, "port": self.config["port"],
-                    "url": "http://localhost:%d/" % self.config["port"], "siteDir": self.config["siteDir"],
-                    "chromeCommand": self.config["chromeCommand"]},
             "modes": MODES,
             "apps": [{
                 "id": r["id"], "name": r["name"], "icon": r.get("icon", ""), "appId": r.get("appId", ""),
@@ -884,7 +1135,7 @@ class Daemon:
                 "hasKeymap": "keymap" in r, "hasLight": "light" in r, "hasKeys": "rgb" in r,
                 "light": decode_light(r["light"]) if "light" in r else None,
                 "keys": keys_hex(r["rgb"]) if "rgb" in r else None,
-                "active": r is self.app,
+                "active": r is self.app, "default": bool(r.get("default")),
             } for r in self.config["apps"]],
             "activeApp": self.app["id"] if self.app else None,
             "appsEnabled": self.config["appsEnabled"], "appSlot": self.slot,
@@ -906,6 +1157,31 @@ class Daemon:
 
         if op == "status":
             pass
+        elif op == "keymap_get":
+            data = self.keymap_get(request)
+            result = self.status()
+            result["keymap"] = data
+            return result
+        elif op == "key_set":
+            self.key_set(request)
+        elif op == "keymap_copy":
+            data = self.keymap_get(request["source"])
+            if data is None:
+                raise ValueError("Source profile has not been read yet; activate it first.")
+            self.replace_keymap(request["target"], data)
+        elif op == "keymap_export":
+            result = self.status()
+            result["backup"] = self.export_keymaps()
+            return result
+        elif op == "keymap_import":
+            self.import_keymaps(request["backup"])
+        elif op == "keymap_read":
+            # Explicitly read any profile, including profiles outside the cycle.
+            chosen = clamp(request["profile"], 0, self.count - 1)
+            if str(chosen) in self.config["slotBackups"]:
+                raise ValueError("Restore the slot keymap first, or select an app.")
+            self.select_for_edit(chosen)
+            self.cache_keymap()
         elif op == "set_profile":
             pad = self.require_pad()
             if profile not in self.allowed():
@@ -932,7 +1208,26 @@ class Daemon:
             if self.pad and not self.paused and self.profile is not None and self.profile not in self.allowed():
                 self.on_profile(self.profile, None)
         elif op == "capture":
-            self.capture()
+            record, _active = self.target(request)
+            pad = self.editable_pad()
+            actual = pad.config()["profile"]
+            light, rgb = pad.light(), pad.rgb()
+            if pad.config()["profile"] != actual:
+                raise DeviceError("Profile changed while reading lighting; try again.")
+            record.update(light=list(light), rgb=list(rgb))
+            self.save_config()
+        elif op == "lighting_copy":
+            source, _ = self.target(request["source"])
+            if not ("light" in source or "rgb" in source):
+                raise ValueError("Source has no saved lighting.")
+            record, active = self.target(request["target"])
+            # Fill both fields so this target never inherits another app's colours.
+            lighting = dict(source)
+            self.fill_record(lighting)
+            record.update({k: list(lighting[k]) for k in ("light", "rgb")})
+            self.save_config()
+            if active and self.pad and not self.paused:
+                self.apply()
         elif op == "set_light":
             record, active = self.target(request)
             light = list(self.fill_record(record)["light"])
@@ -1004,22 +1299,41 @@ class Daemon:
                 if self.suspended_key is not None and key != self.suspended_key:
                     self.suspended_key = None
             self.evaluate()
-        elif op == "app_add":
+        elif op == "app_activate_default":
+            rule = self.default_app()
+            if rule is None or not self.config["appsEnabled"]:
+                raise ValueError("No enabled default app configuration.")
+            self.editable_pad()
+            self.switch_context(rule)
+            self.suspended_key = self.window_key
+        elif op in ("app_add", "app_add_default"):
+            is_default = op == "app_add_default"
+            if is_default and any(r.get("default") for r in self.config["apps"]):
+                raise ValueError("A default app configuration already exists.")
             window = request.get("window") or self.window
-            if not window or not window.get("appId"):
+            if is_default:
+                window = {"appId": "", "name": "Default"}
+            if not is_default and (not window or not window.get("appId")):
                 raise ValueError("No window to add.")
             pid = int(window.get("pid") or 0)
             rule = {
                 "id": os.urandom(4).hex(), "name": window.get("name") or window["appId"],
                 "icon": desktop_icon(window["appId"], window.get("launcher", "")),
-                "appId": window["appId"], "title": "", "process": "", "enabled": True,
+                "appId": window["appId"], "title": "", "process": "", "enabled": True, "default": is_default,
                 "seenTitle": window.get("title", ""),
                 "seenProcesses": [n for n in descendant_names(pid) if n.lower() not in SHELLS][:8],
             }
             # Start as a copy of what is active now: same keymap and lighting.
             if self.pad and not self.paused and self.profile is not None:
                 rule["keymap"] = self.pad.keymap()
-            lighting = self.context_record() or {}
+            if "keymap" not in rule:
+                cached = self.keymap_get({"app": self.app["id"]}) if self.app else self.config["keymaps"].get(str(self.profile if self.profile is not None else self.fallback_profile()))
+                if cached:
+                    rule["keymap"] = list(cached)
+                elif is_default:
+                    raise ValueError("Read a profile from the connected pad before adding Default.")
+            lighting = dict(self.context_record() or {})
+            self.fill_record(lighting)
             for key in ("light", "rgb"):
                 if key in lighting:
                     rule[key] = list(lighting[key])
@@ -1049,9 +1363,8 @@ class Daemon:
         elif op == "app_delete":
             rule = self.find_app(request.get("id"))
             self.config["apps"].remove(rule)
-            if rule is self.app:
-                self.app = None
             self.save_config()
+            self.pending = None
             self.evaluate()
         elif op == "app_move":
             rule = self.find_app(request.get("id"))
@@ -1078,7 +1391,7 @@ class Daemon:
             backup = self.config["slotBackups"].get(str(slot))
             if not backup:
                 raise ValueError("No saved keymap for profile %d." % (slot + 1))
-            pad = self.require_pad()
+            pad = self.editable_pad()
             self.app = None
             if self.window_key is not None:
                 self.suspended_key = self.window_key
@@ -1088,8 +1401,10 @@ class Daemon:
                 self.schedule_refresh(slot)
             if pad.config()["profile"] != slot:
                 raise DeviceError("Could not switch to profile %d." % (slot + 1))
-            pad.set_keymap(backup)
+            if pad.keymap() != backup:
+                pad.set_keymap(backup)
             self.slot_keymap = None
+            self.config["keymaps"][str(slot)] = list(backup)
             del self.config["slotBackups"][str(slot)]
             self.save_config()
             self.event = "Restored profile %d's own keymap." % (slot + 1)
@@ -1112,6 +1427,8 @@ class Daemon:
                         self.pending = None
                 elif key == "appDebounceMs":
                     self.config[key] = clamp(value, 0, 5000)
+                elif key in ("nextShortcut", "prevShortcut"):
+                    self.config[key] = str(value)
                 elif key == "pollMs":
                     self.config[key] = clamp(value, 100, 5000)
                 elif key in ("indicatorBase", "indicatorPerBlink"):
@@ -1119,10 +1436,6 @@ class Daemon:
                     if not 0 <= value <= 5:
                         raise ValueError("%s must be between 0 and 5 seconds." % key)
                     self.config[key] = value
-                elif key == "port":
-                    self.config[key] = clamp(value, 1024, 65535)
-                elif key in ("siteDir", "chromeCommand"):
-                    self.config[key] = str(value)
                 else:
                     raise ValueError("Unknown option %r." % key)
             self.save_config()
@@ -1134,11 +1447,6 @@ class Daemon:
             else:
                 self.next_connect = 0
                 self.event = "Resumed."
-        elif op == "web_start":
-            self.web_start()
-        elif op == "web_stop":
-            self.web_stop()
-            self.poll()
         else:
             raise ValueError("Unknown request %r." % op)
         return self.status()
@@ -1176,7 +1484,6 @@ class Daemon:
                         self.disconnect("Unexpected error: %s" % error)
                         print("poll failed: %r" % error, file=sys.stderr)
         finally:
-            self.web_stop()
             self.disconnect()
             self.save_config()
             selector.close()
@@ -1190,7 +1497,7 @@ class Daemon:
         client.settimeout(2)
         data = b""
         try:
-            while not data.endswith(b"\n") and len(data) < 65536:
+            while not data.endswith(b"\n") and len(data) < 4 * 1024 * 1024:
                 chunk = client.recv(4096)
                 if not chunk:
                     break
@@ -1226,12 +1533,6 @@ def call(request: dict) -> dict:
     finally:
         client.close()
     return json.loads(data)
-
-
-def launch_chrome(command: str, url: str) -> None:
-    import shlex
-    subprocess.Popen(shlex.split(command) + ["--new-window", url], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 # KDE global shortcuts ------------------------------------------------------------
@@ -1318,10 +1619,8 @@ def human(status: dict) -> str:
             lines.append("  %s%s [%s] %s%s" % ("* " if a["active"] else "  ", a["name"], a["id"], " + ".join(cond),
                                               "" if a["enabled"] else " (disabled)"))
     w = status.get("writes") or {}
-    lines.append("Writes since %s: keymap %d, lighting %d, key colours %d, profile %d" % (
-        status.get("writesSince", "?"), w.get("keymap", 0), w.get("light", 0), w.get("rgb", 0), w.get("profile", 0)))
-    web = status["web"]
-    lines.append("Web configurator: %s" % (web["url"] if web["running"] else "stopped"))
+    lines.append("Writes since %s: key %d, keymap %d, lighting %d, key colours %d, profile %d" % (
+        status.get("writesSince", "?"), w.get("key", 0), w.get("keymap", 0), w.get("light", 0), w.get("rgb", 0), w.get("profile", 0)))
     if status["event"]:
         lines.append(status["event"])
     return "\n".join(lines)
@@ -1337,6 +1636,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("number", type=int)
     sub.add_parser("next")
     sub.add_parser("prev")
+    sub.add_parser("default", help="activate the default app configuration")
     p = sub.add_parser("allow", help="profiles in the cycle, e.g. 1,2,3 or 'all'")
     p.add_argument("profiles")
     p = sub.add_parser("capture", help="save the keypad's current lighting to the active profile")
@@ -1380,7 +1680,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("slot-restore", help="write back the app slot profile's original keymap")
     p.add_argument("--profile", type=int, help="1-based; default: the current app slot")
     p = sub.add_parser("option")
-    p.add_argument("name", choices=("autoApply", "followPad", "pollMs", "port", "siteDir", "chromeCommand",
+    p.add_argument("name", choices=("autoApply", "followPad", "pollMs", "nextShortcut", "prevShortcut",
                                     "indicatorBase", "indicatorPerBlink", "appsEnabled", "appSlot", "appDebounceMs"))
     p.add_argument("value")
     sub.add_parser("pause")
@@ -1388,10 +1688,32 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("shortcut", help="set the KDE shortcut for next/prev, e.g. 'Ctrl+Alt+Shift+F12' ('' clears)")
     p.add_argument("action", choices=("next", "prev"))
     p.add_argument("sequence")
-    p = sub.add_parser("web", help="local web configurator")
-    p.add_argument("action", choices=("start", "stop", "open"))
-    p.add_argument("--chrome", action="store_true", help="open it in Chrome after starting")
+    p = sub.add_parser("key", help="edit one binding (slot 1-23)")
+    p.add_argument("--profile", type=int)
+    p.add_argument("--app")
+    p.add_argument("--slot", type=int, required=True)
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--shortcut")
+    group.add_argument("--media", choices=list(MEDIA))
+    group.add_argument("--mouse", choices=list(MOUSE))
+    group.add_argument("--system", choices=list(SYSTEM))
+    group.add_argument("--wheel", choices=("up", "down"))
+    group.add_argument("--disabled", action="store_true")
+    group.add_argument("--profile-switch", action="store_true")
+    p = sub.add_parser("keymap", help="read, copy, export or import keymaps")
+    p.add_argument("action", choices=("get", "read", "copy", "export", "import"))
+    p.add_argument("--profile", type=int)
+    p.add_argument("--app")
+    p.add_argument("--from-profile", type=int)
+    p.add_argument("--from-app")
+    p.add_argument("--file")
     args = parser.parse_args(argv)
+    if getattr(args, "profile", None) is not None and getattr(args, "app", None):
+        parser.error("choose --profile or --app")
+    if getattr(args, "from_profile", None) is not None and getattr(args, "from_app", None):
+        parser.error("choose --from-profile or --from-app")
+    if args.cmd == "keymap" and args.action == "read" and (args.profile is None or args.app):
+        parser.error("keymap read needs --profile")
 
     if args.cmd == "daemon":
         Daemon().serve()
@@ -1408,6 +1730,7 @@ def main(argv: list[str] | None = None) -> int:
         return request
 
     cmd = args.cmd or "status"
+    shortcut_update = None
     if cmd == "shortcut":
         try:
             set_shortcut(args.action, args.sequence)
@@ -1415,9 +1738,12 @@ def main(argv: list[str] | None = None) -> int:
             detail = getattr(error, "stderr", "") or str(error)
             print("Error: %s" % detail.strip(), file=sys.stderr)
             return 1
+        shortcut_update = {args.action + "Shortcut": args.sequence}
         cmd = "status"
     if cmd == "status":
-        request = {"op": "status"}
+        request = {"op": "set_option", "options": shortcut_update} if shortcut_update else {"op": "status"}
+    elif cmd == "default":
+        request = {"op": "app_activate_default"}
     elif cmd == "profile":
         request = {"op": "set_profile", "profile": args.number - 1}
     elif cmd in ("next", "prev"):
@@ -1470,7 +1796,7 @@ def main(argv: list[str] | None = None) -> int:
         value = args.value
         if args.name in ("autoApply", "followPad", "appsEnabled"):
             value = value.lower() in ("1", "true", "on", "yes")
-        elif args.name in ("pollMs", "port", "appDebounceMs"):
+        elif args.name in ("pollMs", "appDebounceMs"):
             value = int(value)
         elif args.name == "appSlot":
             value = int(value) - 1
@@ -1479,8 +1805,30 @@ def main(argv: list[str] | None = None) -> int:
         request = {"op": "set_option", "options": {args.name: value}}
     elif cmd in ("pause", "resume"):
         request = {"op": "pause", "paused": cmd == "pause"}
-    elif cmd == "web":
-        request = {"op": {"start": "web_start", "stop": "web_stop", "open": "web_start"}[args.action]}
+    elif cmd == "key":
+        try:
+            kind = next(k for k in ("shortcut", "media", "mouse", "system", "wheel", "disabled", "profile_switch") if getattr(args, k) is not None and getattr(args, k) is not False)
+            request = with_profile({"op": "key_set", "slot": args.slot - 1,
+                                    "binding": encode_binding(kind, getattr(args, kind))})
+        except ValueError as error:
+            parser.error(str(error))
+    elif cmd == "keymap":
+        request = with_profile({"op": "keymap_" + args.action})
+        if args.action == "copy":
+            if not (args.from_app or args.from_profile):
+                parser.error("copy needs --from-profile or --from-app")
+            if not (args.app or args.profile):
+                parser.error("copy needs --profile or --app as destination")
+            request = {"op": "keymap_copy", "source": {"app": args.from_app} if args.from_app else {"profile": args.from_profile - 1},
+                       "target": {"app": args.app} if args.app else {"profile": args.profile - 1}}
+        if args.action in ("export", "import") and not args.file:
+            parser.error("export/import needs --file")
+        if args.action == "import":
+            try:
+                with open(args.file) as stream:
+                    request["backup"] = json.load(stream)
+            except (OSError, ValueError) as error:
+                parser.error(str(error))
     else:
         parser.error("unknown command")
 
@@ -1493,8 +1841,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if cmd == "status" else 3
 
     status = reply.get("status") or {}
-    if reply.get("ok") and cmd == "web" and (args.chrome or args.action == "open"):
-        launch_chrome(status["web"]["chromeCommand"], status["web"]["url"])
+    if reply.get("ok") and cmd == "keymap":
+        if args.action == "export":
+            try:
+                with open(args.file, "w") as stream:
+                    json.dump(status["backup"], stream, indent=2)
+            except OSError as error:
+                print("Error: %s" % error, file=sys.stderr)
+                return 1
+        elif args.action == "get" and not args.json:
+            print(json.dumps(status.get("keymap")))
+            return 0
     if args.json:
         if not reply.get("ok"):
             status["requestError"] = reply.get("error", "")

@@ -1,6 +1,34 @@
 # Plan: native key editor (replaces the web configurator)
 
-Status: planned, not started (2026-12-03).
+Status: phases 1–4 implemented (2026-12-03); phase 0 hardware verification
+pending, phase 5 deferred.
+
+Implementation notes:
+
+- The editor now also has a lighting mode for the selected profile/app, including
+  effects, sliders and per-key colours. Apps and Default keep independent records.
+- Optional Default is the last fallback after app matching and shares the app slot,
+  avoiding firmware profile changes between app/default contexts. The widget shows
+  only the active app and opens the editor for app management and lighting.
+
+- Vendor module `6883.980bec0cf2899b76.js` (`0816_2473.json`) confirms keys 0–11
+  and dial targets 18/16/17 and 21/19/20 (turn/press/turn). Slots 12–15 and 22
+  are reserved and preserved. The key table encodes ProfileSwitch as `1F 13 00 00`.
+- `key_set` uses command `10` on layer 0 with read-before-write and readback.
+  A separate `key` counter records single-key writes. Unknown and macro bindings
+  remain intact through copies/backups; editing them requires choosing a supported
+  replacement type.
+- The editor reuses `AppRow.qml`, uses a socket worker thread, and gets window
+  detection from the Plasma widget. Its rotation starts from the widget's setting.
+- Backups contain cached profile keymaps, original slot keymaps and app rules.
+  Import applies profiles and merges apps by id; it validates before writing but
+  cannot roll back verified device writes if interrupted. An occupied app-slot
+  profile must be restored before its own keymap can be edited/imported.
+- The website controls, settings, server lifecycle and CLI were removed. The
+  vendor archive is unchanged. Macros remain optional future work.
+- Automated protocol/service checks use a fake pad. The populated QML window was
+  loaded and rendered offscreen. No physical pad writes were performed during
+  implementation; the phase-0 checks below are still required.
 
 ## Goal
 

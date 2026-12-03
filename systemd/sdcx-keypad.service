@@ -1,5 +1,5 @@
 [Unit]
-Description=SDCX keypad profile manager (per-profile lighting, profile cycle, web configurator)
+Description=SDCX keypad profile manager (per-profile lighting, profile cycle, native key editor)
 Documentation=file://%h/Development/Linux/Plasma/SdcxKeypadWidget/README.md
 After=graphical-session.target
 PartOf=graphical-session.target

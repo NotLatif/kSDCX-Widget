@@ -5,10 +5,6 @@
     <kcfgfile name=""/>
     <group name="General">
         <entry name="refreshMs" type="Int"><default>700</default><min>300</min><max>10000</max></entry>
-        <entry name="openChrome" type="Bool"><default>true</default></entry>
-        <entry name="port" type="Int"><default>8767</default><min>1024</min><max>65535</max></entry>
-        <entry name="siteDir" type="String"><default>/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline</default></entry>
-        <entry name="chromeCommand" type="String"><default>flatpak run com.google.Chrome</default></entry>
         <entry name="wheelSwitches" type="Bool"><default>true</default></entry>
         <entry name="rotateKeys" type="Bool"><default>false</default></entry>
         <entry name="keyRotation" type="Int"><default>0</default><min>0</min><max>270</max></entry>

@@ -19,22 +19,25 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
   picked. Rules match the window's app id, optionally a title pattern and a program
   running inside it (e.g. `claude` in a terminal). Unlimited apps.
 - **Write counter:** how many keymap, lighting, key-colour and profile writes the
-  service has sent to the pad (Configure → **Write Counter**). Writes made by the web
-  configurator or the pad itself aren't counted.
-- **Web configurator:** start and stop the local vendor configurator
-  (`sdcx-offline/`, link in this folder) and open it in Chrome. While it runs, the
-  service releases the keypad so only the browser talks to it.
+  service has sent to the pad (Configure → **Write Counter**), including single-key
+  edits. Writes made by other programs or the pad itself aren't counted.
+- **Native key editor:** click **Edit keys…** or open **Keypad Editor** from the app
+  menu. Edit keys, shortcuts, media controls, mouse buttons/wheel, system actions
+  and profile-switch bindings for profiles and app rules. Copy whole keymaps and
+  export/import JSON backups. Existing macro references and unknown bindings are
+  preserved; macro editing is deferred.
 
-Python 3 standard library only. The firmware is not modified. The service uses the
-same configuration commands as the vendor configurator (read config, lighting and
-key colours; set lighting, key colours and active profile), never update or reset
-commands. The only write beyond lighting is the active profile's keymap, and only
-for app rules.
+The service uses Python 3's standard library. The separate editor requires
+PySide6 and Kirigami; a crash there does not affect plasmashell. The firmware is
+not modified. Only configuration commands are used, never bootloader, firmware
+update or factory-reset commands.
 
 ## Install
 
-Requires Plasma 6, `kpackagetool6`, Python 3, and the udev rule that gives your
-user access to the keypad (`sdcx-offline/linux-webhid-access.sh install`).
+Requires Plasma 6, `kpackagetool6`, Python 3, PySide6 (QtQuick/QML) and Kirigami.
+The service itself does not import PySide6. Your user must have read/write access
+to the pad's vendor hidraw interface. If you already used the vendor configurator,
+its udev access rule is sufficient.
 
 ```bash
 bash scripts/install.sh
@@ -44,37 +47,75 @@ This installs the widget, a `systemd --user` service (`sdcx-keypad.service`, sta
 with your graphical session) and the `sdcx-keypad` command (`~/.local/bin`). Then
 right-click the panel → **Add Widgets** → **Keypad Profiles**. After an upgrade,
 restart plasmashell or log out and in to reload the QML. `scripts/uninstall.sh`
-removes everything except your saved lighting.
+removes the installed files and keeps your saved configuration.
 
 ## Use
 
-1. Switch the keypad to a profile, then set its lighting in the widget, or click
-   **Save keypad's lighting** to store what the pad currently shows. Repeat for each
-   profile. **Copy to all profiles** is a quick starting point.
+**Open editor…** uses Plasma’s native task activation to reach the existing
+editor across desktops and activities. The application launcher uses standard
+D-Bus application activation, forwarding the Wayland activation token or X11
+startup information to KDE’s window system API. Both preserve the current target
+and unapplied edits.
+
+
+1. Click **Open editor…**, select a profile and use **Switch to lighting** to set
+   its effect and key colours. **Save keypad’s current lighting** copies what the
+   pad currently shows to the selected target. **Copy here** copies the current
+   mode’s bindings or lighting from another target.
 2. Untick the profiles you don't want in the cycle.
-3. For key mappings and macros, click **Start and open in Chrome**, use the
-   configurator, then click **Stop**. Lighting you changed there is saved to the
-   active profile, if "Save lighting changed on the keypad or in the web configurator" is on.
+3. Switch to key bindings. Select a profile, a key or a dial target, choose a binding,
+   then **Apply**. **Revert** restores the selected key's saved binding. Selecting
+   another key or target discards an unapplied edit. Applying activates that
+   profile, including profiles outside your normal cycle.
+4. Profiles are cached when active. For an unread profile, use **Activate and read
+   profile** in the editor. Selecting a cached profile only views it. The editor
+   uses the widget's current rotation; its own Rotate button changes the view for
+   that window. Dial targets use the vendor layout's two groups of turn/press/turn.
+5. The warning below a binding editor indicates that no ProfileSwitch binding or
+   configured next-profile shortcut remains. Keep an exit key in each profile if
+   you want to switch without the widget.
 
 ### Apps
 
-1. Design the app's keys on any profile in the web configurator (or reuse one).
-2. With that profile active, focus the app's window, open the widget and click
-   **Add <app>** (or **Detect…**, then click the window). The rule starts with the
+1. Edit a profile's keys in the native editor (or reuse an existing profile).
+2. With that profile active, focus the app’s window, open the editor and click
+   **Add current window** (or **Detect…**, then click the window). The rule starts with the
    active profile's keymap and lighting.
 3. Optional: in the rule's editor, narrow it with **Title contains** (a regular
    expression) or **Running program** (suggestions come from the processes seen in
    that window, so a terminal running `claude` can get its own rule). The first
    matching rule from the top wins.
-4. Lighting edits made while an app is active are saved to that app.
+4. Click **Edit…** beside any app, then **Switch to lighting** to edit its own
+   effect and key colours. Inactive apps can be edited without activating them,
+   including while the pad is disconnected.
 
-To change an app's keys later: edit a profile in the configurator, switch to it,
-and click **Copy from profile N** in the rule's editor. Picking a profile yourself
-pauses app rules until another window gets focus.
+To change an app's keys later, click **Edit…** beside its rule in the editor. An inactive app's edit only updates its stored keymap, even when the pad
+is disconnected. If it is loaded in the app slot, an edit writes just that key
+and verifies it. **Copy here** copies any cached profile or app's whole keymap to
+the selected target. Picking a profile yourself pauses app rules until another
+window gets focus.
+
+The editor contains the rule editor for name, title pattern, process,
+enabled state, order and deletion. **Detect…** minimizes the editor and adds the
+next different window you focus. Keep the Plasma widget running: it supplies
+focused-window information to the service.
+
+Click **Add default** in the editor to create a fallback configuration, initially
+copied from the current bindings and lighting. It is selected whenever no enabled
+app rule matches, regardless of its position in the list. Edit its keys and
+lighting just like another app. Disable or delete it to return to physical-profile
+fallback. With Default enabled, the widget shows a **Default** button instead of
+profile buttons, plus only the active app and **Open editor…**. Default and apps
+reuse the same app slot: changing between them does not switch firmware profiles
+or trigger the firmware’s profile indicator flashing. Entering the app slot from
+a physical profile still triggers that indicator once. Physical profiles remain
+accessible in the editor; selecting one manually pauses app rules for that window.
 
 The app slot profile leaves the cycle while rules exist, and its own keymap is
 overwritten. The keymap it had before the first app was loaded is backed up;
-**Restore its keymap** writes it back. Switching between apps writes the keymap
+**Restore slot keymap** in the editor
+writes it back. Restore a slot before editing or replacing its own profile keys;
+this protects its backup from transient app mappings. Switching between apps writes the keymap
 only when it differs, and only after the window kept focus for 0.7 s
 (`sdcx-keypad option appDebounceMs`).
 
@@ -90,7 +131,15 @@ sdcx-keypad capture         # save the pad's current lighting to the active prof
 sdcx-keypad app set --id ID --process claude   # app add/set/delete/up/down/keymap
 sdcx-keypad light --app ID --mode 2            # lighting for an app rule
 sdcx-keypad reset-writes    # or: slot-restore
-sdcx-keypad web start --chrome            # web stop
+sdcx-keypad key --profile 2 --slot 5 --shortcut Ctrl+C
+sdcx-keypad key --app ID --slot 17 --media Mute
+sdcx-keypad key --profile 2 --slot 4 --profile-switch
+sdcx-keypad keymap read --profile 3       # activate and cache
+sdcx-keypad keymap get --profile 3        # cached bytes; no profile switch
+sdcx-keypad keymap copy --from-profile 3 --app ID
+sdcx-keypad keymap export --file backup.json
+sdcx-keypad keymap import --file backup.json
+sdcx-keypad-editor
 sdcx-keypad --json          # status as JSON
 ```
 
@@ -99,24 +148,36 @@ sdcx-keypad --json          # status as JSON
 Set the shortcuts in the widget's **Configure → Profile Shortcuts** page (or with
 `sdcx-keypad shortcut next 'Ctrl+Alt+Shift+F12'`). `scripts/shortcuts.sh` registers the defaults: **Ctrl+Alt+Shift+F12 → next profile** and
 **Ctrl+Alt+Shift+F11 → previous profile** (`scripts/shortcuts.sh remove` undoes it). In the
-web configurator, map a key (e.g. K4, currently ProfileSwitch on profile 1) to
+key editor, map a key (e.g. K4, currently ProfileSwitch on profile 1) to
 Ctrl+Alt+Shift+F12 in **every profile you use**. Key mappings are stored per profile,
 so a profile without it has no way to switch. Pressing it then switches the profile
 and applies its lighting in about 70 ms, skipping unticked profiles. There's no
 polling delay and no out-of-range profile flashing by.
 
-Settings (port, configurator folder, Chrome command, refresh rate) are in the
-widget's **Configure** dialog. The default port is **8767**. Chrome stores WebHID
-permission per origin, so it asks for the pad once for each new port.
+CLI profiles and slots are **1-based**; the socket and backup profile keys are
+**0-based**. Keys K1–K12 use CLI slots 1–12. Dial 1 uses slots 19/17/18 for
+counterclockwise/press/clockwise; dial 2 uses 22/20/21. Slots 13–16 and 23 are
+reserved by the vendor layout and are preserved by editing other keys.
+
+Shortcuts accept an unshifted USB HID key name plus modifiers, e.g. `Ctrl+C`,
+`Alt+Tab`, `Shift+1`, `RightCtrl+F1`. The editor can capture a simultaneous shortcut.
+Keyboard layouts determine the character produced by each HID key. Multi-step
+sequences and macro creation are not supported.
+
+Backups include **already read profiles**, all app rules with their keymaps and
+lighting, and original slot keymaps. Read every profile before a complete backup.
+Import validates the whole document first, writes matching profiles to the pad,
+and merges app rules by id. It preserves unknown bindings and all 23 slots. If a
+write fails, earlier verified writes remain applied; import is not transactional.
+Restore the app slot before importing a backup containing that profile. The
+shared macro area is not included, so macro references need the pad's existing
+macro definitions. Profile lighting and service options remain in `config.json`.
 
 ## Limits
 
-- **Close the vendor configurator tab when you're done with it.** Chrome keeps the
-  keypad open as long as the page is loaded, even after the web server stops, and
-  its traffic and writes can overwrite profile lighting. The widget shows a warning
-  naming the program while this is happening. Lighting is re-checked 0.5 s after
-  each switch, and the service doesn't save "keypad changes" while another
-  program is active.
+- Close other programs using the pad before editing. The editor refuses keymap
+  writes when another holder is detected. The service no longer starts or manages
+  the vendor website. The `sdcx-offline` link remains an untouched protocol archive.
 - Everything depends on the service running in your session. On another computer,
   or before you log in, the pad behaves as stock: one shared lighting setup, and
   the profile key cycles through all profiles.
@@ -132,7 +193,9 @@ permission per origin, so it asks for the pad once for each new port.
   be over (0.6 s + 0.55 s per blink). If key 1 still
   ends up dark, lengthen the timing with
   `sdcx-keypad option indicatorPerBlink 0.65` (or `indicatorBase`).
-- Every app switch that changes keys writes 92 bytes of keymap to the pad. It's
+- Each single-key edit sends one four-byte binding and reads it back; unchanged
+  bindings do not write. Whole-keymap copy/import and app switching use the
+  existing 92-byte writer. Every app switch that changes keys writes 92 bytes. It's
   unknown whether that wears flash; the write counter shows how many happened. To
   keep writes down, give apps that share keys the same keymap (no write between
   them).
@@ -144,7 +207,8 @@ permission per origin, so it asks for the pad once for each new port.
 
 ## Files
 
-- `package/contents/code/sdcx_keypad.py`: service and command-line client in one file.
+- `package/contents/code/sdcx_keypad.py`: service and command-line client.
+- `package/contents/code/sdcx_keypad_editor.py` and `ui/Editor.qml`: native editor.
   State: `~/.config/sdcx-keypad/config.json`. Socket: `$XDG_RUNTIME_DIR/sdcx-keypad.sock`.
 - `package/contents/ui/`: widget QML. `systemd/`: service unit. `scripts/`: install,
   uninstall and `.plasmoid` packaging.
@@ -165,8 +229,25 @@ Requests are 64-byte output reports `06 <cmd> ...`; replies are `AA <cmd> <len> 
 | `14` | `06 14 24 00 00 00 00 00 <36 bytes>` | set key colours (bulk write verified). Stored at once, but the LEDs only redraw after a `0B` lighting write, so the service always sends one after changing colours |
 | `FB` | `06 FB <profile>` | set active profile |
 | `08` | `06 08 3A <off LE> 00 <layer>` | reply `AA 07`, bytes 8–63: keymap chunk (offsets 0 and 56; 92 bytes = 23 slots × type, code1–3) |
+| `10` | `06 10 07 <4*slot LE> 00 00 00 <type c1 c2 c3>` | single binding on the active profile, layer 0; reply `AA 10`, followed by keymap readback |
 | `09` | `06 09 3B 00 00 00 <layer> 00 <56>`, then `06 09 <n+3> 38 00 00 <layer> 00 <n>` | write keymap; reply `AA 09` |
 
 Keymaps belong to the **active** profile. Byte 5 of `08`/`09` is a layer, not a
 profile: layer 0 is the active profile's keymap, and layers 1–5 all address one
 shared extra layer this pad doesn't use. The service only touches layer 0.
+
+### Verification
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The tests use an in-memory pad and check packet bytes, profile selection,
+read-before-write, no-op edits, verification failures, app-slot backups, imports,
+and inactive-app edits without a device. They never open hidraw. The editor can
+also be loaded headlessly with Qt's `offscreen` platform.
+
+The vendor source confirms the slot mapping, four-byte encodings and `10` packet,
+but physical phase-0 verification remains: on a spare profile, back up its map,
+change one key, check the key/dial output and readback, then restore it. Flash
+persistence of `10` writes is still unknown. See `docs/keymap-editor-plan.md`.
