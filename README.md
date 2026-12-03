@@ -1,12 +1,12 @@
 # Keypad Profiles for KDE Plasma 6
 
-A panel widget and background service for the SDCX / Koolertron HCY-K012 macro pad
-(USB `0816:2473`, 12 keys + 2 dials). It adds what the pad's firmware can't do:
+A panel widget and background service for devices with a layout in the SDCX web
+configurator. It adds profile management, lighting and a native key editor:
 
 - **Profile number** in the panel. Scroll over it or middle-click to change profile.
   The ring takes the profile's lighting colour.
 - **Rotate 90°** turns the key colour grid clockwise in 90° steps to match how the pad sits on your desk.
-- **Lighting per profile:** effect, brightness, speed, effect colour, and all 12
+- **Lighting per profile:** effect, brightness, speed, effect colour, and the device’s
   **key colours** are saved per profile and applied when that profile becomes active,
   whether you switch from the widget or with the keypad's own profile key.
 - **Profile cycle limit:** untick profiles to take them out of the cycle. If the
@@ -14,7 +14,7 @@ A panel widget and background service for the SDCX / Koolertron HCY-K012 macro p
   within about 0.3 s. Next/Previous and scrolling skip them too.
 - **Window-aware apps:** add any window (Add current window / Detect…) as an app
   rule with its own keymap and lighting. While it has focus, its keymap is loaded
-  into one profile (the **app slot**, default 6) and the panel badge shows the app's
+  into one profile (the **app slot**, default: the last profile) and the panel badge shows the app's
   icon instead of the number. With no match the pad returns to the profile you last
   picked. Rules match the window's app id, optionally a title pattern and a program
   running inside it (e.g. `claude` in a terminal). Unlimited apps.
@@ -32,12 +32,47 @@ PySide6 and Kirigami; a crash there does not affect plasmashell. The firmware is
 not modified. Only configuration commands are used, never bootloader, firmware
 update or factory-reset commands.
 
+## Supported devices
+
+**Tested: HCY-K012 (`0816:2473`, 12 keys + 2 dials).** Every other device the
+SDCX web configurator supports should work, untested. See
+[`package/contents/layouts/index.json`](package/contents/layouts/index.json) for the list.
+Only the HCY-K012 has been tested on real hardware. Other layouts and dial
+directions are best effort; the widget and editor label them as untested.
+
+The extractor currently produces 204 layouts. `342d_e451` and `342d_e453` have
+no key indices in the vendor data, so no key assignments are exposed for them;
+we do not guess protocol addresses from display coordinates. Layout entries
+without an index are ignored. Devices with no lighting modes have no lighting
+controls. Only layer 0 is edited; other layers are untouched.
+
+If multiple supported devices are connected, one is controlled at a time.
+Choose it in **Configure → General → Device** or with `sdcx-keypad use vvvv_pppp`.
+The selection is saved globally; otherwise the first supported interface found
+is used. After disconnecting, the service scans again every two seconds.
+Two identical pads share settings (identity is the USB VID:PID).
+
 ## Install
 
 Requires Plasma 6, `kpackagetool6`, Python 3, PySide6 (QtQuick/QML) and Kirigami.
 The service itself does not import PySide6. Your user must have read/write access
 to the pad's vendor hidraw interface. If you already used the vendor configurator,
-its udev access rule is sufficient.
+its udev access rule may already be sufficient. Optional rules for every layout
+are included in `udev/70-sdcx-keypad.rules`. To install them along with the widget:
+
+```bash
+bash scripts/install.sh --install-udev
+```
+
+This optional flag uses `sudo` only to install and reload the rules. Alternatively:
+
+```bash
+sudo install -m 0644 udev/70-sdcx-keypad.rules /etc/udev/rules.d/70-sdcx-keypad.rules
+sudo udevadm control --reload-rules
+```
+
+Unplug and reconnect the device afterwards. The default installation needs no
+`sudo` and does not change USB permissions.
 
 ```bash
 bash scripts/install.sh
@@ -70,7 +105,8 @@ and unapplied edits.
 4. Profiles are cached when active. For an unread profile, use **Activate and read
    profile** in the editor. Selecting a cached profile only views it. The editor
    uses the widget's current rotation; its own Rotate button changes the view for
-   that window. Dial targets use the vendor layout's two groups of turn/press/turn.
+   that window. Keys follow the vendor layout's coordinates; dial targets come from its recognised
+   turn/press/turn groups. Full keyboards may be cramped.
 5. The warning below a binding editor indicates that no ProfileSwitch binding or
    configured next-profile shortcut remains. Keep an exit key in each profile if
    you want to switch without the widget.
@@ -123,6 +159,8 @@ The `sdcx-keypad` command does everything the widget does. Useful for KDE custom
 shortcuts (System Settings → Shortcuts → Add Command):
 
 ```bash
+sdcx-keypad devices --json  # connected and previously seen devices
+sdcx-keypad use 0816_2473   # choose a connected device
 sdcx-keypad next            # or: prev, profile 3
 sdcx-keypad allow 1,2,3     # or: allow all
 sdcx-keypad light --mode 1 --brightness 3 --color '#00aaff'
@@ -155,7 +193,7 @@ and applies its lighting in about 70 ms, skipping unticked profiles. There's no
 polling delay and no out-of-range profile flashing by.
 
 CLI profiles and slots are **1-based**; the socket and backup profile keys are
-**0-based**. Keys K1–K12 use CLI slots 1–12. Dial 1 uses slots 19/17/18 for
+**0-based**. Limits come from the active device. For the HCY-K012, keys K1–K12 use CLI slots 1–12. Dial 1 uses slots 19/17/18 for
 counterclockwise/press/clockwise; dial 2 uses 22/20/21. Slots 13–16 and 23 are
 reserved by the vendor layout and are preserved by editing other keys.
 
@@ -167,11 +205,13 @@ sequences and macro creation are not supported.
 Backups include **already read profiles**, all app rules with their keymaps and
 lighting, and original slot keymaps. Read every profile before a complete backup.
 Import validates the whole document first, writes matching profiles to the pad,
-and merges app rules by id. It preserves unknown bindings and all 23 slots. If a
+and merges app rules by id. Backups carry the device ID; importing one for a different device is refused.
+Legacy backups without an ID are accepted only for the HCY-K012. Unknown
+bindings and every slot are preserved (23 slots on the HCY-K012). If a
 write fails, earlier verified writes remain applied; import is not transactional.
 Restore the app slot before importing a backup containing that profile. The
 shared macro area is not included, so macro references need the pad's existing
-macro definitions. Profile lighting and service options remain in `config.json`.
+macro definitions. Profile lighting and per-device options remain in that device’s `config.json`.
 
 ## Limits
 
@@ -187,33 +227,69 @@ macro definitions. Profile lighting and service options remain in `config.json`.
   one key-colour packet to the pad. It's unknown whether the pad stores these in
   flash each time. That's harmless at normal use, but avoid scripts that switch
   profiles constantly.
-- After every profile switch the firmware blinks key 1 once per profile number
+- On the HCY-K012, after every profile switch the firmware blinks key 1 once per profile number
   (about 1 s for profile 1, 3.6 s for profile 6) and then leaves it dark. This
   can't be turned off. The service re-sends the lighting once the blinking should
   be over (0.6 s + 0.55 s per blink). If key 1 still
   ends up dark, lengthen the timing with
-  `sdcx-keypad option indicatorPerBlink 0.65` (or `indicatorBase`).
+  `sdcx-keypad option indicatorPerBlink 0.65` (or `indicatorBase`). Other devices
+  use the same timing defaults; these options are saved separately for each device.
 - Each single-key edit sends one four-byte binding and reads it back; unchanged
   bindings do not write. Whole-keymap copy/import and app switching use the
-  existing 92-byte writer. Every app switch that changes keys writes 92 bytes. It's
+  chunked writer. Every app switch that changes keys writes `4 × slots` bytes
+  (92 bytes on the HCY-K012). It's
   unknown whether that wears flash; the write counter shows how many happened. To
   keep writes down, give apps that share keys the same keymap (no write between
   them).
 - A key pressed in the 0.7 s after focusing a window (plus about 70 ms) still uses
   the previous keymap.
-- Lighting values are the vendor's: brightness and speed 0–4. Effects are Off,
-  Static, Breath, Trigger (keys light when pressed), Spectrum and User light (key
-  colours).
+- Brightness and speed use the vendor’s values 0–4. Modes and the available
+  controls come from each layout. The HCY-K012 offers Off, Static, Breath, Trigger
+  (keys light when pressed), Spectrum and User light (key colours).
 
 ## Files
 
 - `package/contents/code/sdcx_keypad.py`: service and command-line client.
 - `package/contents/code/sdcx_keypad_editor.py` and `ui/Editor.qml`: native editor.
-  State: `~/.config/sdcx-keypad/config.json`. Socket: `$XDG_RUNTIME_DIR/sdcx-keypad.sock`.
+  Socket: `$XDG_RUNTIME_DIR/sdcx-keypad.sock`. Settings paths are below.
 - `package/contents/ui/`: widget QML. `systemd/`: service unit. `scripts/`: install,
   uninstall and `.plasmoid` packaging.
 - `sdcx-offline`: link to the web configurator project
   (`/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline`), which links back here.
+
+### Settings and migration
+
+```text
+~/.config/sdcx-keypad/
+  settings.json                       global shortcuts, preferredDevice, pollMs, appsEnabled
+  devices/vvvv_pppp/
+    device.json                       name, first/last seen, profile count
+    config.json                       cycle, lighting, keymaps, apps, slot backups, write counts
+    backups/                          default editor export location
+```
+
+On the first start after upgrading, the old `config.json` is split into global
+settings and `devices/0816_2473/config.json`. The original bytes are retained in
+`config.json.v1-backup`. **Open settings folder** opens the selected device’s
+folder. All paths respect `XDG_CONFIG_HOME`.
+
+### Regenerating layouts
+
+```bash
+python3 -I tools/extract_layouts.py /path/to/sdcx-offline
+```
+
+The extractor reads inert JSON modules and English strings from the vendor bundle
+without executing JavaScript. It writes the trimmed layouts, device index and
+udev rules in this repository; it never changes the source archive or accesses
+hardware. Parse failures are reported and skipped. The current JS string decoder
+also handles `36ae_fea3`, which the initial survey could not parse.
+Generated layout data comes from the vendor; redistribution terms remain a
+question to resolve before public publication.
+
+The GitHub device issue template is in `.github/ISSUE_TEMPLATE/device.md`.
+The untested-device notice has no issue link yet because this project does not
+have a GitHub repository.
 
 ### Protocol notes (measured on firmware v106)
 
@@ -242,7 +318,9 @@ shared extra layer this pad doesn't use. The service only touches layer 0.
 python3 -m unittest discover -s tests -v
 ```
 
-The tests use an in-memory pad and check packet bytes, profile selection,
+The tests use in-memory pads for every generated layout and check packet sizes,
+56-byte chunking, profile selection, settings migration and isolation, device
+detection/switching, cross-device backup rejection,
 read-before-write, no-op edits, verification failures, app-slot backups, imports,
 and inactive-app edits without a device. They never open hidraw. The editor can
 also be loaded headlessly with Qt's `offscreen` platform.

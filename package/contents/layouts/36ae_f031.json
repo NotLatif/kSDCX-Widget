@@ -1,0 +1,86 @@
+{
+  "id": "36ae_f031",
+  "name": "SDCX device 36ae:f031",
+  "tested": false,
+  "slots": 4,
+  "keys": [
+    {
+      "index": 1,
+      "x": 1.6,
+      "y": 5.1,
+      "w": 2.1,
+      "h": 1,
+      "label": "2"
+    },
+    {
+      "index": 0,
+      "x": 4.3,
+      "y": 5.7,
+      "w": 2.1,
+      "h": 1,
+      "label": "1"
+    },
+    {
+      "index": 2,
+      "x": 6.9,
+      "y": 5.1,
+      "w": 2.1,
+      "h": 1,
+      "label": "3"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 3,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.6,
+    "height": 5
+  },
+  "image": "Encoder1.png"
+}

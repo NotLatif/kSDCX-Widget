@@ -1,0 +1,154 @@
+{
+  "id": "0816_2471",
+  "name": "SDCX device 0816:2471",
+  "tested": false,
+  "slots": 22,
+  "keys": [
+    {
+      "index": 0,
+      "x": 1.7,
+      "y": 0.59,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 2.92,
+      "y": 0.59,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 4.14,
+      "y": 0.59,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 1.7,
+      "y": 1.89,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "4"
+    },
+    {
+      "index": 4,
+      "x": 2.92,
+      "y": 1.89,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 4.14,
+      "y": 1.89,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "6"
+    },
+    {
+      "index": 6,
+      "x": 1.7,
+      "y": 3.18,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "7"
+    },
+    {
+      "index": 7,
+      "x": 2.92,
+      "y": 3.18,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 4.14,
+      "y": 3.18,
+      "w": 0.8,
+      "h": 0.9,
+      "label": "9"
+    }
+  ],
+  "dials": [
+    {
+      "ccw": 18,
+      "press": 16,
+      "cw": 17
+    },
+    {
+      "ccw": 21,
+      "press": 19,
+      "cw": 20
+    }
+  ],
+  "ledSlots": 9,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.6,
+    "height": 5
+  },
+  "image": "keyboard9n2.png"
+}

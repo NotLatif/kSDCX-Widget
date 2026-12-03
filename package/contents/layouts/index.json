@@ -1,0 +1,818 @@
+{
+  "0461_4001": {
+    "name": "108Key",
+    "tested": false
+  },
+  "0461_4002": {
+    "name": "87Key",
+    "tested": false
+  },
+  "0461_4003": {
+    "name": "VL108",
+    "tested": false
+  },
+  "0483_0010": {
+    "name": "108Key-1009",
+    "tested": false
+  },
+  "05ac_021d": {
+    "name": "Rapture CHARLIE",
+    "tested": false
+  },
+  "05ac_021e": {
+    "name": "SDCX device 05ac:021e",
+    "tested": false
+  },
+  "05ac_024f": {
+    "name": "GAMEKB-SDV68",
+    "tested": false
+  },
+  "05ac_0250": {
+    "name": "SDCX device 05ac:0250",
+    "tested": false
+  },
+  "05ac_0255": {
+    "name": "RFY75",
+    "tested": false
+  },
+  "0816_021d": {
+    "name": "SDCX device 0816:021d",
+    "tested": false
+  },
+  "0816_021f": {
+    "name": "SDCX device 0816:021f",
+    "tested": false
+  },
+  "0816_0220": {
+    "name": "SDCX device 0816:0220",
+    "tested": false
+  },
+  "0816_024c": {
+    "name": "SDCX device 0816:024c",
+    "tested": false
+  },
+  "0816_0600": {
+    "name": "SDCX device 0816:0600",
+    "tested": false
+  },
+  "0816_0601": {
+    "name": "SDCX device 0816:0601",
+    "tested": false
+  },
+  "0816_0605": {
+    "name": "SDCX device 0816:0605",
+    "tested": false
+  },
+  "0816_060a": {
+    "name": "SDCX device 0816:060a",
+    "tested": false
+  },
+  "0816_060b": {
+    "name": "SDCX device 0816:060b",
+    "tested": false
+  },
+  "0816_060c": {
+    "name": "SDCX device 0816:060c",
+    "tested": false
+  },
+  "0816_060d": {
+    "name": "SDCX device 0816:060d",
+    "tested": false
+  },
+  "0816_06a0": {
+    "name": "SDCX device 0816:06a0",
+    "tested": false
+  },
+  "0816_06a1": {
+    "name": "SDCX device 0816:06a1",
+    "tested": false
+  },
+  "0816_06ab": {
+    "name": "SDCX device 0816:06ab",
+    "tested": false
+  },
+  "0816_246d": {
+    "name": "SDCX device 0816:246d",
+    "tested": false
+  },
+  "0816_246e": {
+    "name": "SDCX device 0816:246e",
+    "tested": false
+  },
+  "0816_246f": {
+    "name": "SDCX device 0816:246f",
+    "tested": false
+  },
+  "0816_2470": {
+    "name": "SDCX device 0816:2470",
+    "tested": false
+  },
+  "0816_2471": {
+    "name": "SDCX device 0816:2471",
+    "tested": false
+  },
+  "0816_2472": {
+    "name": "SDCX device 0816:2472",
+    "tested": false
+  },
+  "0816_2473": {
+    "name": "HCY-K012",
+    "tested": true
+  },
+  "0816_2474": {
+    "name": "SDCX device 0816:2474",
+    "tested": false
+  },
+  "0816_2475": {
+    "name": "SDCX device 0816:2475",
+    "tested": false
+  },
+  "0816_2476": {
+    "name": "SDCX device 0816:2476",
+    "tested": false
+  },
+  "0816_2477": {
+    "name": "SDCX device 0816:2477",
+    "tested": false
+  },
+  "0816_2478": {
+    "name": "SDCX device 0816:2478",
+    "tested": false
+  },
+  "0816_2479": {
+    "name": "SDCX device 0816:2479",
+    "tested": false
+  },
+  "0817_d18a": {
+    "name": "SDCX device 0817:d18a",
+    "tested": false
+  },
+  "0817_dcfb": {
+    "name": "K98",
+    "tested": false
+  },
+  "0818_d18a": {
+    "name": "SDCX device 0818:d18a",
+    "tested": false
+  },
+  "0818_dcfa": {
+    "name": "K104",
+    "tested": false
+  },
+  "0818_dcfb": {
+    "name": "K98",
+    "tested": false
+  },
+  "0819_d18a": {
+    "name": "SDCX device 0819:d18a",
+    "tested": false
+  },
+  "08a1_dcfc": {
+    "name": "K67_3M",
+    "tested": false
+  },
+  "08a3_1cfc": {
+    "name": "Y940",
+    "tested": false
+  },
+  "08a3_2cfc": {
+    "name": "AK107",
+    "tested": false
+  },
+  "08a3_3cfc": {
+    "name": "HJK682",
+    "tested": false
+  },
+  "08a5_dcfc": {
+    "name": "HC68_3M",
+    "tested": false
+  },
+  "08ae_dcfb": {
+    "name": "K87",
+    "tested": false
+  },
+  "2e3c_af01": {
+    "name": "AK1688",
+    "tested": false
+  },
+  "3151_4010": {
+    "name": "AK187A",
+    "tested": false
+  },
+  "3151_6000": {
+    "name": "TL68-ARGB",
+    "tested": false
+  },
+  "342d_e451": {
+    "name": "Keychron K4 Pro ANSI RGB",
+    "tested": false
+  },
+  "342d_e453": {
+    "name": "Keychron K7 Pro ANSI RGB",
+    "tested": false
+  },
+  "35ae_0250": {
+    "name": "SDCX device 35ae:0250",
+    "tested": false
+  },
+  "35ae_0251": {
+    "name": "SDCX device 35ae:0251",
+    "tested": false
+  },
+  "35ae_0252": {
+    "name": "SDCX device 35ae:0252",
+    "tested": false
+  },
+  "35ae_0253": {
+    "name": "IK105Pro",
+    "tested": false
+  },
+  "35ae_0254": {
+    "name": "K108",
+    "tested": false
+  },
+  "35ae_0255": {
+    "name": "KB830",
+    "tested": false
+  },
+  "35ae_0256": {
+    "name": "IK105Pro",
+    "tested": false
+  },
+  "35ae_0257": {
+    "name": "SDCX device 35ae:0257",
+    "tested": false
+  },
+  "35ae_0258": {
+    "name": "RFY75",
+    "tested": false
+  },
+  "35ae_02a0": {
+    "name": "AK168A",
+    "tested": false
+  },
+  "35ae_02a4": {
+    "name": "Rogue65",
+    "tested": false
+  },
+  "35ae_dcfc": {
+    "name": "NK100",
+    "tested": false
+  },
+  "36ae_021d": {
+    "name": "GAMEKB-SDV68",
+    "tested": false
+  },
+  "36ae_021e": {
+    "name": "SDCX device 36ae:021e",
+    "tested": false
+  },
+  "36ae_021f": {
+    "name": "K98",
+    "tested": false
+  },
+  "36ae_0220": {
+    "name": "SDCX device 36ae:0220",
+    "tested": false
+  },
+  "36ae_0221": {
+    "name": "K104",
+    "tested": false
+  },
+  "36ae_0222": {
+    "name": "SD2605_16K",
+    "tested": false
+  },
+  "36ae_0223": {
+    "name": "K39",
+    "tested": false
+  },
+  "36ae_0224": {
+    "name": "K9",
+    "tested": false
+  },
+  "36ae_0225": {
+    "name": "K19",
+    "tested": false
+  },
+  "36ae_0227": {
+    "name": "K5",
+    "tested": false
+  },
+  "36ae_0230": {
+    "name": "RFY75",
+    "tested": false
+  },
+  "36ae_0250": {
+    "name": "K100",
+    "tested": false
+  },
+  "36ae_0252": {
+    "name": "K100",
+    "tested": false
+  },
+  "36ae_0257": {
+    "name": "SDCX device 36ae:0257",
+    "tested": false
+  },
+  "36ae_0258": {
+    "name": "SDCX device 36ae:0258",
+    "tested": false
+  },
+  "36ae_0259": {
+    "name": "RFY75",
+    "tested": false
+  },
+  "36ae_0260": {
+    "name": "108Key",
+    "tested": false
+  },
+  "36ae_0261": {
+    "name": "FK2101",
+    "tested": false
+  },
+  "36ae_0262": {
+    "name": "98Key",
+    "tested": false
+  },
+  "36ae_0263": {
+    "name": "SDCX device 36ae:0263",
+    "tested": false
+  },
+  "36ae_0264": {
+    "name": "SDCX device 36ae:0264",
+    "tested": false
+  },
+  "36ae_0265": {
+    "name": "HW87",
+    "tested": false
+  },
+  "36ae_0266": {
+    "name": "SDCX device 36ae:0266",
+    "tested": false
+  },
+  "36ae_0267": {
+    "name": "KL88KEY",
+    "tested": false
+  },
+  "36ae_0268": {
+    "name": "K100",
+    "tested": false
+  },
+  "36ae_0269": {
+    "name": "SDCX device 36ae:0269",
+    "tested": false
+  },
+  "36ae_0270": {
+    "name": "MK20",
+    "tested": false
+  },
+  "36ae_0355": {
+    "name": "RFY75",
+    "tested": false
+  },
+  "36ae_03ff": {
+    "name": "AK168A",
+    "tested": false
+  },
+  "36ae_060e": {
+    "name": "SDCX device 36ae:060e",
+    "tested": false
+  },
+  "36ae_060f": {
+    "name": "SDCX device 36ae:060f",
+    "tested": false
+  },
+  "36ae_0610": {
+    "name": "SDCX device 36ae:0610",
+    "tested": false
+  },
+  "36ae_0634": {
+    "name": "9800单色键盘",
+    "tested": false
+  },
+  "36ae_0635": {
+    "name": "9800单色键盘",
+    "tested": false
+  },
+  "36ae_0646": {
+    "name": "F_12Key",
+    "tested": false
+  },
+  "36ae_06f3": {
+    "name": "jst-9key",
+    "tested": false
+  },
+  "36ae_06f6": {
+    "name": "SDCX device 36ae:06f6",
+    "tested": false
+  },
+  "36ae_1433": {
+    "name": "W817",
+    "tested": false
+  },
+  "36ae_1434": {
+    "name": "HL_KB84",
+    "tested": false
+  },
+  "36ae_1435": {
+    "name": "HL_KB84",
+    "tested": false
+  },
+  "36ae_1437": {
+    "name": "K87",
+    "tested": false
+  },
+  "36ae_1438": {
+    "name": "HL_KB84",
+    "tested": false
+  },
+  "36ae_1439": {
+    "name": "HL_KB84",
+    "tested": false
+  },
+  "36ae_1440": {
+    "name": "HL_KB84",
+    "tested": false
+  },
+  "36ae_1903": {
+    "name": "AK106W",
+    "tested": false
+  },
+  "36ae_1904": {
+    "name": "AK103W",
+    "tested": false
+  },
+  "36ae_1905": {
+    "name": "K98",
+    "tested": false
+  },
+  "36ae_2231": {
+    "name": "XJ104k",
+    "tested": false
+  },
+  "36ae_2232": {
+    "name": "N98k",
+    "tested": false
+  },
+  "36ae_2233": {
+    "name": "N98k",
+    "tested": false
+  },
+  "36ae_2242": {
+    "name": "KL96k",
+    "tested": false
+  },
+  "36ae_246d": {
+    "name": "SDCX device 36ae:246d",
+    "tested": false
+  },
+  "36ae_246e": {
+    "name": "SDCX device 36ae:246e",
+    "tested": false
+  },
+  "36ae_246f": {
+    "name": "SDCX device 36ae:246f",
+    "tested": false
+  },
+  "36ae_2471": {
+    "name": "SDCX device 36ae:2471",
+    "tested": false
+  },
+  "36ae_2472": {
+    "name": "SDCX device 36ae:2472",
+    "tested": false
+  },
+  "36ae_2473": {
+    "name": "SDCX device 36ae:2473",
+    "tested": false
+  },
+  "36ae_2474": {
+    "name": "SDCX device 36ae:2474",
+    "tested": false
+  },
+  "36ae_2475": {
+    "name": "k16n3",
+    "tested": false
+  },
+  "36ae_4001": {
+    "name": "108Key",
+    "tested": false
+  },
+  "36ae_4002": {
+    "name": "108Key",
+    "tested": false
+  },
+  "36ae_4003": {
+    "name": "AK106W",
+    "tested": false
+  },
+  "36ae_4004": {
+    "name": "K100",
+    "tested": false
+  },
+  "36ae_4005": {
+    "name": "108Key",
+    "tested": false
+  },
+  "36ae_4006": {
+    "name": "108Key",
+    "tested": false
+  },
+  "36ae_4007": {
+    "name": "87Key",
+    "tested": false
+  },
+  "36ae_f021": {
+    "name": "MK-STORM",
+    "tested": false
+  },
+  "36ae_f024": {
+    "name": "SDCX device 36ae:f024",
+    "tested": false
+  },
+  "36ae_f031": {
+    "name": "SDCX device 36ae:f031",
+    "tested": false
+  },
+  "36ae_f041": {
+    "name": "108Key-1009",
+    "tested": false
+  },
+  "36ae_f042": {
+    "name": "SDCX device 36ae:f042",
+    "tested": false
+  },
+  "36ae_f043": {
+    "name": "SDCX device 36ae:f043",
+    "tested": false
+  },
+  "36ae_f051": {
+    "name": "SDCX device 36ae:f051",
+    "tested": false
+  },
+  "36ae_f069": {
+    "name": "W800",
+    "tested": false
+  },
+  "36ae_f070": {
+    "name": "SDCX device 36ae:f070",
+    "tested": false
+  },
+  "36ae_f100": {
+    "name": "SDCX device 36ae:f100",
+    "tested": false
+  },
+  "36ae_f101": {
+    "name": "SDCX device 36ae:f101",
+    "tested": false
+  },
+  "36ae_f2ff": {
+    "name": "SDCX device 36ae:f2ff",
+    "tested": false
+  },
+  "36ae_fc1b": {
+    "name": "K60-16A-ARGB",
+    "tested": false
+  },
+  "36ae_fc1c": {
+    "name": "YH201-ARGB",
+    "tested": false
+  },
+  "36ae_fda4": {
+    "name": "61 Key",
+    "tested": false
+  },
+  "36ae_fda8": {
+    "name": "YH100PRO-ARGB",
+    "tested": false
+  },
+  "36ae_fdac": {
+    "name": "V98A98-UK七字-ARGB",
+    "tested": false
+  },
+  "36ae_fe12": {
+    "name": "RS0-61K-ARGB",
+    "tested": false
+  },
+  "36ae_fe61": {
+    "name": "HH-61",
+    "tested": false
+  },
+  "36ae_fe62": {
+    "name": "HH61-28Pin",
+    "tested": false
+  },
+  "36ae_fe63": {
+    "name": "HHKey36-ARGB",
+    "tested": false
+  },
+  "36ae_fe68": {
+    "name": "HH-68",
+    "tested": false
+  },
+  "36ae_fe70": {
+    "name": "JST-19K",
+    "tested": false
+  },
+  "36ae_fe71": {
+    "name": "恒天顺-21K",
+    "tested": false
+  },
+  "36ae_fe81": {
+    "name": "MKP61",
+    "tested": false
+  },
+  "36ae_fe83": {
+    "name": "MKP61",
+    "tested": false
+  },
+  "36ae_fe98": {
+    "name": "HH-98",
+    "tested": false
+  },
+  "36ae_fe9c": {
+    "name": "HJK949",
+    "tested": false
+  },
+  "36ae_fe9d": {
+    "name": "AK08M-DS",
+    "tested": false
+  },
+  "36ae_fea3": {
+    "name": "TK83-ARGB",
+    "tested": false
+  },
+  "36ae_feab": {
+    "name": "9800单色键盘",
+    "tested": false
+  },
+  "36ae_feac": {
+    "name": "63 Key",
+    "tested": false
+  },
+  "36ae_fead": {
+    "name": "61 Key",
+    "tested": false
+  },
+  "36ae_feae": {
+    "name": "TOP104-RGB",
+    "tested": false
+  },
+  "36ae_feb1": {
+    "name": "BL-104K",
+    "tested": false
+  },
+  "36ae_feb2": {
+    "name": "BL-87K",
+    "tested": false
+  },
+  "36ae_febb": {
+    "name": "9800单色键盘",
+    "tested": false
+  },
+  "36ae_febc": {
+    "name": "61 Key",
+    "tested": false
+  },
+  "36ae_febd": {
+    "name": "HH-65",
+    "tested": false
+  },
+  "36ae_febe": {
+    "name": "HH-65",
+    "tested": false
+  },
+  "36ae_feec": {
+    "name": "CX98-QXZ",
+    "tested": false
+  },
+  "36ae_feed": {
+    "name": "CX98-QXZ",
+    "tested": false
+  },
+  "36ae_feef": {
+    "name": "CX98-QXZ",
+    "tested": false
+  },
+  "36ae_ff01": {
+    "name": "SDCX device 36ae:ff01",
+    "tested": false
+  },
+  "36ae_ff61": {
+    "name": "BK-61",
+    "tested": false
+  },
+  "68bd_dcfc": {
+    "name": "K104",
+    "tested": false
+  },
+  "6d02_dcfc": {
+    "name": "K981",
+    "tested": false
+  },
+  "6d03_dcfc": {
+    "name": "AK163A",
+    "tested": false
+  },
+  "6d04_dcfc": {
+    "name": "AK187A",
+    "tested": false
+  },
+  "6d05_dcfc": {
+    "name": "AK161A",
+    "tested": false
+  },
+  "6d06_dcfc": {
+    "name": "AK187A",
+    "tested": false
+  },
+  "6d07_dcfc": {
+    "name": "AK168A",
+    "tested": false
+  },
+  "6d7b_dcfa": {
+    "name": "SDCX device 6d7b:dcfa",
+    "tested": false
+  },
+  "6d7c_dcfb": {
+    "name": "SDCX device 6d7c:dcfb",
+    "tested": false
+  },
+  "6d7d_dcfc": {
+    "name": "SDCX device 6d7d:dcfc",
+    "tested": false
+  },
+  "6d7e_dcfd": {
+    "name": "SDCX device 6d7e:dcfd",
+    "tested": false
+  },
+  "6d7f_dcfe": {
+    "name": "SDCX device 6d7f:dcfe",
+    "tested": false
+  },
+  "6d80_dc81": {
+    "name": "SDCX device 6d80:dc81",
+    "tested": false
+  },
+  "6d81_dc82": {
+    "name": "SDCX device 6d81:dc82",
+    "tested": false
+  },
+  "6d82_dc83": {
+    "name": "SDCX device 6d82:dc83",
+    "tested": false
+  },
+  "6d83_dc84": {
+    "name": "SDCX device 6d83:dc84",
+    "tested": false
+  },
+  "6d83_dc85": {
+    "name": "SDCX device 6d83:dc85",
+    "tested": false
+  },
+  "6d83_dcfa": {
+    "name": "SDCX device 6d83:dcfa",
+    "tested": false
+  },
+  "7dfa_37a1": {
+    "name": "108Key-1009",
+    "tested": false
+  },
+  "7dfa_dcfa": {
+    "name": "SDCX device 7dfa:dcfa",
+    "tested": false
+  },
+  "7dfa_dcfb": {
+    "name": "SDCX device 7dfa:dcfb",
+    "tested": false
+  },
+  "7dfa_dcfc": {
+    "name": "SDCX device 7dfa:dcfc",
+    "tested": false
+  },
+  "7dfa_dcfd": {
+    "name": "SDCX device 7dfa:dcfd",
+    "tested": false
+  },
+  "7dfa_dcfe": {
+    "name": "SDCX device 7dfa:dcfe",
+    "tested": false
+  },
+  "7dfa_dcff": {
+    "name": "F_12Key",
+    "tested": false
+  },
+  "7dfa_ddfc": {
+    "name": "SDCX device 7dfa:ddfc",
+    "tested": false
+  },
+  "7dfa_defa": {
+    "name": "MK-STORM",
+    "tested": false
+  },
+  "9a9a_baba": {
+    "name": "K104",
+    "tested": false
+  }
+}

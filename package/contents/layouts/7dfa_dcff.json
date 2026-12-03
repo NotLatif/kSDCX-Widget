@@ -1,0 +1,185 @@
+{
+  "id": "7dfa_dcff",
+  "name": "F_12Key",
+  "tested": false,
+  "slots": 12,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 1,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 2,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 3,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "4"
+    },
+    {
+      "index": 4,
+      "x": 4,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 5,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "6"
+    },
+    {
+      "index": 6,
+      "x": 6,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "7"
+    },
+    {
+      "index": 7,
+      "x": 7,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 8,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "9"
+    },
+    {
+      "index": 9,
+      "x": 9,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "10"
+    },
+    {
+      "index": 10,
+      "x": 10,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "11"
+    },
+    {
+      "index": 11,
+      "x": 11,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "12"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 12,
+  "modes": [
+    {
+      "value": 0,
+      "name": "LightOff",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 5,
+      "name": "Stream",
+      "brightness": true,
+      "speed": true,
+      "direction": true,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 13,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 16,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 12.02,
+    "height": 1.03
+  },
+  "image": ""
+}

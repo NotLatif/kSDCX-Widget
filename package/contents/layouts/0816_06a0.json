@@ -1,0 +1,102 @@
+{
+  "id": "0816_06a0",
+  "name": "SDCX device 0816:06a0",
+  "tested": false,
+  "slots": 19,
+  "keys": [
+    {
+      "index": 1,
+      "x": 1.1,
+      "y": 0.9,
+      "w": 1,
+      "h": 1,
+      "label": "2"
+    },
+    {
+      "index": 0,
+      "x": 2.9,
+      "y": 0.9,
+      "w": 1,
+      "h": 1,
+      "label": "1"
+    },
+    {
+      "index": 4,
+      "x": 5,
+      "y": 2.2,
+      "w": 1.3,
+      "h": 0.4,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 8,
+      "y": 2.2,
+      "w": 1.3,
+      "h": 0.4,
+      "label": "6"
+    },
+    {
+      "index": 3,
+      "x": 6.5,
+      "y": 2.2,
+      "w": 1.3,
+      "h": 0.4,
+      "label": "4"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 6,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 9.5,
+    "height": 3
+  },
+  "image": "keyboard2n1.png"
+}

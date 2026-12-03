@@ -1,0 +1,133 @@
+{
+  "id": "36ae_ff01",
+  "name": "SDCX device 36ae:ff01",
+  "tested": false,
+  "slots": 8,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.25,
+      "y": 0.25,
+      "w": 1,
+      "h": 1,
+      "label": "1"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 1,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "红色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 4,
+      "name": "橙色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 5,
+      "name": "黄色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 6,
+      "name": "绿色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 7,
+      "name": "青色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 8,
+      "name": "蓝色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 9,
+      "name": "紫色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 10,
+      "name": "白色",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 11,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 1.5,
+    "height": 1.5
+  },
+  "image": ""
+}

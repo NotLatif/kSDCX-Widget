@@ -1,0 +1,215 @@
+{
+  "id": "6d7d_dcfc",
+  "name": "SDCX device 6d7d:dcfc",
+  "tested": false,
+  "slots": 25,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.5,
+      "y": 0.7,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "1"
+    },
+    {
+      "index": 4,
+      "x": 0.5,
+      "y": 1.9,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "5"
+    },
+    {
+      "index": 8,
+      "x": 0.5,
+      "y": 3.1,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "9"
+    },
+    {
+      "index": 12,
+      "x": 0.5,
+      "y": 4.3,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "13"
+    },
+    {
+      "index": 1,
+      "x": 1.7,
+      "y": 0.7,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "2"
+    },
+    {
+      "index": 5,
+      "x": 1.7,
+      "y": 1.9,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "6"
+    },
+    {
+      "index": 9,
+      "x": 1.7,
+      "y": 3.1,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "10"
+    },
+    {
+      "index": 13,
+      "x": 1.7,
+      "y": 4.3,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "14"
+    },
+    {
+      "index": 2,
+      "x": 2.9,
+      "y": 0.7,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "3"
+    },
+    {
+      "index": 6,
+      "x": 2.9,
+      "y": 1.9,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "7"
+    },
+    {
+      "index": 10,
+      "x": 2.9,
+      "y": 3.1,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "11"
+    },
+    {
+      "index": 14,
+      "x": 2.9,
+      "y": 4.3,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "15"
+    },
+    {
+      "index": 3,
+      "x": 4.1,
+      "y": 0.7,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "4"
+    },
+    {
+      "index": 7,
+      "x": 4.1,
+      "y": 1.9,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "8"
+    },
+    {
+      "index": 11,
+      "x": 4.1,
+      "y": 3.1,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "12"
+    },
+    {
+      "index": 15,
+      "x": 4.1,
+      "y": 4.3,
+      "w": 1.2,
+      "h": 1.2,
+      "label": "16"
+    }
+  ],
+  "dials": [
+    {
+      "ccw": 18,
+      "press": 16,
+      "cw": 17
+    },
+    {
+      "ccw": 21,
+      "press": 19,
+      "cw": 20
+    },
+    {
+      "ccw": 24,
+      "press": 22,
+      "cw": 23
+    }
+  ],
+  "ledSlots": 16,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.86,
+    "height": 6.25
+  },
+  "image": "keyboard_layout_16x3.png"
+}

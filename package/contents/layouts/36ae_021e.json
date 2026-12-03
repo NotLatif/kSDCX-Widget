@@ -1,0 +1,250 @@
+{
+  "id": "36ae_021e",
+  "name": "SDCX device 36ae:021e",
+  "tested": false,
+  "slots": 22,
+  "keys": [
+    {
+      "index": 0,
+      "x": 3.695,
+      "y": 0.355,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "1"
+    },
+    {
+      "index": 2,
+      "x": 5.465,
+      "y": 0.355,
+      "w": 1.7,
+      "h": 0.83,
+      "label": "3"
+    },
+    {
+      "index": 4,
+      "x": 3.695,
+      "y": 1.51,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 4.58,
+      "y": 1.51,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "6"
+    },
+    {
+      "index": 6,
+      "x": 5.465,
+      "y": 1.51,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "7"
+    },
+    {
+      "index": 7,
+      "x": 6.35,
+      "y": 1.51,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 3.695,
+      "y": 2.396,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "9"
+    },
+    {
+      "index": 9,
+      "x": 4.58,
+      "y": 2.396,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "10"
+    },
+    {
+      "index": 10,
+      "x": 5.465,
+      "y": 2.396,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "11"
+    },
+    {
+      "index": 11,
+      "x": 6.35,
+      "y": 2.396,
+      "w": 0.83,
+      "h": 1.71,
+      "label": "12"
+    },
+    {
+      "index": 12,
+      "x": 3.695,
+      "y": 3.275,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "13"
+    },
+    {
+      "index": 13,
+      "x": 4.58,
+      "y": 3.275,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "14"
+    },
+    {
+      "index": 14,
+      "x": 5.465,
+      "y": 3.275,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "15"
+    },
+    {
+      "index": 16,
+      "x": 3.695,
+      "y": 4.16,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "17"
+    },
+    {
+      "index": 17,
+      "x": 4.58,
+      "y": 4.16,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "18"
+    },
+    {
+      "index": 18,
+      "x": 5.465,
+      "y": 4.16,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "19"
+    },
+    {
+      "index": 19,
+      "x": 6.35,
+      "y": 4.16,
+      "w": 0.83,
+      "h": 1.71,
+      "label": "20"
+    },
+    {
+      "index": 20,
+      "x": 3.695,
+      "y": 5.05,
+      "w": 1.7,
+      "h": 0.83,
+      "label": "21"
+    },
+    {
+      "index": 21,
+      "x": 5.465,
+      "y": 5.05,
+      "w": 0.83,
+      "h": 0.83,
+      "label": "22"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 22,
+  "modes": [
+    {
+      "value": 0,
+      "name": "LightOff",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 5,
+      "name": "Stream",
+      "brightness": true,
+      "speed": true,
+      "direction": true,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 6,
+      "name": "UDWawe",
+      "brightness": true,
+      "speed": true,
+      "direction": true,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 13,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 16,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.86,
+    "height": 6.25
+  },
+  "image": "Y19.png"
+}

@@ -1,0 +1,178 @@
+{
+  "id": "6d83_dc84",
+  "name": "SDCX device 6d83:dc84",
+  "tested": false,
+  "slots": 22,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.91,
+      "y": 0.57,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 2.14,
+      "y": 0.57,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 3.37,
+      "y": 0.57,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 4.62,
+      "y": 0.57,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "4"
+    },
+    {
+      "index": 4,
+      "x": 0.91,
+      "y": 1.86,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 2.14,
+      "y": 1.86,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "6"
+    },
+    {
+      "index": 6,
+      "x": 3.37,
+      "y": 1.86,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "7"
+    },
+    {
+      "index": 7,
+      "x": 4.62,
+      "y": 1.86,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 0.91,
+      "y": 3.16,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "9"
+    },
+    {
+      "index": 9,
+      "x": 2.14,
+      "y": 3.16,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "10"
+    },
+    {
+      "index": 10,
+      "x": 3.37,
+      "y": 3.16,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "11"
+    },
+    {
+      "index": 11,
+      "x": 4.62,
+      "y": 3.16,
+      "w": 0.8,
+      "h": 0.92,
+      "label": "12"
+    }
+  ],
+  "dials": [
+    {
+      "ccw": 18,
+      "press": 16,
+      "cw": 17
+    },
+    {
+      "ccw": 21,
+      "press": 19,
+      "cw": 20
+    }
+  ],
+  "ledSlots": 12,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.6,
+    "height": 5
+  },
+  "image": "keyboard12n2.png"
+}

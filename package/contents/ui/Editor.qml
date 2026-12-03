@@ -12,7 +12,7 @@ Kirigami.ApplicationWindow {
     minimumWidth: 1160
     minimumHeight: 640
     visible: true
-    title: qsTr("Keypad Editor")
+    title: (device.name || qsTr("Keypad")) + qsTr(" · Editor")
     // Standard desktop launchers supply the Wayland token or X11 user timestamp.
     // KWindowSystem delegates desktop/activity handling and focus policy to KWin.
     Connections {
@@ -32,7 +32,7 @@ Kirigami.ApplicationWindow {
         ? apps.find(function(a) { return a.id === editor.target.app; })
         : profiles.find(function(p) { return p.index === editor.target.profile; })
     readonly property var light: (selectedRecord && selectedRecord.light) || (info.device || {}).light || ({mode: 0, brightness: 4, speed: 2, mono: false, color: "#ffffff"})
-    readonly property var colors: (selectedRecord && selectedRecord.keys) || (info.device || {}).keys || Array(12).fill("#ffffff")
+    readonly property var colors: (selectedRecord && selectedRecord.keys) || (info.device || {}).keys || Array(device.ledSlots || 0).fill("#ffffff")
     readonly property bool hasDefault: apps.some(function(a) { return !!a.default; })
     property int colorKey: -2
     function pickColor(key) {
@@ -58,13 +58,39 @@ Kirigami.ApplicationWindow {
     property string detectKey: ""
     readonly property var info: editor.state
     readonly property var profiles: info.profiles || []
+    readonly property var device: info.device || ({})
+    readonly property var layoutKeys: device.layout || []
+    readonly property var modes: device.modes || []
+    readonly property var effect: modes.find(function(m) { return m.value === window.light.mode; }) || ({})
+    readonly property int keymapLength: 4 * (device.slots || 0)
+    function baseRect(k) {
+        // Keep the tested pad's established upright orientation.
+        return device.tested ? {x: k.y, y: k.x, w: k.h, h: k.w} : k;
+    }
+    readonly property var bounds: {
+        var keys = layoutKeys.map(baseRect);
+        if (!keys.length) return {x: 0, y: 0, w: 1, h: 1};
+        var x = Math.min.apply(null, keys.map(function(k) { return k.x; }));
+        var y = Math.min.apply(null, keys.map(function(k) { return k.y; }));
+        return {x: x, y: y,
+            w: Math.max.apply(null, keys.map(function(k) { return k.x + k.w; })) - x,
+            h: Math.max.apply(null, keys.map(function(k) { return k.y + k.h; })) - y};
+    }
+    function keyRect(key) {
+        var k = baseRect(key);
+        var x = k.x - bounds.x, y = k.y - bounds.y;
+        if (rotation === 90) return {x: bounds.h - y - k.h, y: x, w: k.h, h: k.w};
+        if (rotation === 180) return {x: bounds.w - x - k.w, y: bounds.h - y - k.h, w: k.w, h: k.h};
+        if (rotation === 270) return {x: y, y: bounds.w - x - k.w, w: k.h, h: k.w};
+        return {x: x, y: y, w: k.w, h: k.h};
+    }
     property var apps: []
     property var expandedApps: ({})
-    readonly property bool available: editor.keymap.length === 92
+    readonly property bool available: keymapLength > 0 && editor.keymap.length === keymapLength
     readonly property var kinds: ["shortcut", "media", "mouse", "wheel", "system", "profile_switch", "disabled", "unknown"]
     readonly property var kindNames: [qsTr("Shortcut"), qsTr("Media"), qsTr("Mouse button"), qsTr("Mouse wheel"), qsTr("System"), qsTr("Profile switch"), qsTr("Nothing"), qsTr("Existing binding (read only)")]
     readonly property var choices: editor.choices[kind] || (kind === "wheel" ? ["up", "down"] : [])
-    readonly property bool hasExit: editor.keymap.length !== 92 || info.nextShortcut === undefined || editor.hasExit(selectedSlot, kind, value)
+    readonly property bool hasExit: editor.keymap.length !== keymapLength || info.nextShortcut === undefined || editor.hasExit(selectedSlot, kind, value)
     readonly property var targets: {
         var result = [];
         profiles.forEach(function(p) { if (window.lightingMode ? (p.hasLight || p.hasKeys) : p.hasKeymap) result.push({name: qsTr("Profile %1").arg(p.index + 1), target: {profile: p.index}}); });
@@ -84,6 +110,8 @@ Kirigami.ApplicationWindow {
         target: editor
         function onMapChanged() { window.revert(); }
         function onChanged() {
+            if (!modes.length) window.lightingMode = false;
+            if (window.selectedSlot >= (device.slots || 0)) window.selectedSlot = 0;
             var incoming = info.apps || [];
             if (JSON.stringify(incoming) !== JSON.stringify(window.apps)) window.apps = incoming;
             if (window.detecting && window.windowKey() !== window.detectKey && info.window && info.window.appId) {
@@ -107,6 +135,7 @@ Kirigami.ApplicationWindow {
     FileDialog {
         id: exportDialog
         title: qsTr("Export known keymaps")
+        currentFolder: "file://" + (device.settingsFolder || "") + "/backups"
         fileMode: FileDialog.SaveFile
         nameFilters: ["JSON files (*.json)"]
         defaultSuffix: "json"
@@ -115,6 +144,7 @@ Kirigami.ApplicationWindow {
     FileDialog {
         id: importDialog
         title: qsTr("Import keymaps (replaces matching profiles and apps)")
+        currentFolder: "file://" + (device.settingsFolder || "") + "/backups"
         fileMode: FileDialog.OpenFile
         nameFilters: ["JSON files (*.json)"]
         onAccepted: importConfirm.open()
@@ -135,7 +165,7 @@ Kirigami.ApplicationWindow {
         title: window.lightingMode ? qsTr("Replace this target’s lighting?") : qsTr("Replace this target’s whole keymap?")
         standardButtons: QQC2.Dialog.Ok | QQC2.Dialog.Cancel
         modal: true
-        QQC2.Label { text: window.lightingMode ? qsTr("The effect and all key colours will be copied to the selected target.") : qsTr("All 23 slots, including existing macros and reserved slots, will be copied.") }
+        QQC2.Label { text: window.lightingMode ? qsTr("The effect and all key colours will be copied to the selected target.") : qsTr("All %1 slots, including existing macros and reserved slots, will be copied.").arg(device.slots || 0) }
         onAccepted: editor.copyFrom(JSON.stringify(targets[copySource.currentIndex].target), window.lightingMode)
     }
 
@@ -155,6 +185,13 @@ Kirigami.ApplicationWindow {
                 text: info.foreign ? qsTr("Another program is using the pad: %1. Close it before editing.").arg(info.foreign)
                     : info.paused ? qsTr("The service is paused.") : qsTr("Pad disconnected. Stored app keymaps can still be edited.")
                 type: Kirigami.MessageType.Warning
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: !!device.id
+                wrapMode: Text.WordWrap
+                font: Kirigami.Theme.smallFont
+                text: device.tested ? qsTr("Hardware tested: HCY-K012") : qsTr("Untested device: report problems on GitHub. Only HCY-K012 has been tested on hardware.")
             }
             QQC2.Label { visible: editor.message.length > 0; text: editor.message }
             RowLayout {
@@ -257,6 +294,7 @@ Kirigami.ApplicationWindow {
                     QQC2.Button {
                         text: window.lightingMode ? qsTr("Switch to key bindings") : qsTr("Switch to lighting")
                         icon.name: window.lightingMode ? "input-keyboard" : "color-picker"
+                        visible: modes.length > 0
                         onClicked: window.lightingMode = !window.lightingMode
                     }
                     QQC2.Label {
@@ -269,12 +307,12 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         visible: !available && !window.lightingMode
                         wrapMode: Text.WordWrap
-                        text: qsTr("No cached keymap. Read this profile from the pad, or copy a known keymap here.")
+                        text: keymapLength === 0 ? qsTr("The vendor layout has no addressable key indices. Key editing is unavailable.") : qsTr("No cached keymap. Read this profile from the pad, or copy a known keymap here.")
                     }
                     QQC2.Button {
                         text: qsTr("Activate and read profile")
                         visible: !editor.target.app && !window.lightingMode
-                        enabled: !editor.busy && !!info.connected
+                        enabled: !editor.busy && !!info.connected && keymapLength > 0
                         onClicked: editor.readProfile()
                     }
                     RowLayout {
@@ -284,34 +322,38 @@ Kirigami.ApplicationWindow {
                         }
                         QQC2.Label { text: window.rotation + "°" }
                     }
-                    GridLayout {
+                    Item {
                         id: pad
-                        Layout.alignment: Qt.AlignHCenter
-                        columns: window.rotation === 90 || window.rotation === 270 ? 4 : 3
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 340
+                        readonly property bool sideways: window.rotation === 90 || window.rotation === 270
+                        readonly property real spanWidth: sideways ? window.bounds.h : window.bounds.w
+                        readonly property real spanHeight: sideways ? window.bounds.w : window.bounds.h
+                        readonly property real scaleFactor: Math.min(width / Math.max(1, spanWidth), height / Math.max(1, spanHeight))
                         enabled: (window.lightingMode || available) && !editor.busy
                         Repeater {
-                            model: 12
+                            model: layoutKeys
                             QQC2.Button {
-                                required property int index
-                                readonly property int shownRow: Math.floor(index / pad.columns)
-                                readonly property int shownCol: index % pad.columns
-                                readonly property int row: window.rotation === 90 ? 3 - shownCol : window.rotation === 180 ? 3 - shownRow : window.rotation === 270 ? shownCol : shownRow
-                                readonly property int col: window.rotation === 90 ? shownRow : window.rotation === 180 ? 2 - shownCol : window.rotation === 270 ? 2 - shownRow : shownCol
-                                readonly property int slot: col * 4 + row
-                                Layout.preferredWidth: 98
-                                Layout.preferredHeight: 70
+                                required property var modelData
+                                readonly property int slot: modelData.index
+                                readonly property var rect: window.keyRect(modelData)
+                                x: (pad.width - pad.spanWidth * pad.scaleFactor) / 2 + rect.x * pad.scaleFactor + 1
+                                y: (pad.height - pad.spanHeight * pad.scaleFactor) / 2 + rect.y * pad.scaleFactor + 1
+                                width: Math.max(1, rect.w * pad.scaleFactor - 2)
+                                height: Math.max(1, rect.h * pad.scaleFactor - 2)
                                 text: "K" + (slot + 1) + (window.lightingMode ? "" : "\n" + (editor.labels[slot] || "–"))
                                 background: Rectangle {
                                     radius: Kirigami.Units.cornerRadius
-                                    color: window.lightingMode ? window.colors[parent.slot] : Kirigami.Theme.backgroundColor
+                                    color: window.lightingMode ? (window.colors[parent.slot] || "#ffffff") : Kirigami.Theme.backgroundColor
                                     border.width: parent.highlighted ? 2 : 1
                                     border.color: parent.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
                                 }
                                 contentItem: QQC2.Label {
                                     text: parent.text
+                                    elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
-                                    color: window.lightingMode ? (Qt.color(window.colors[parent.slot]).hslLightness > 0.5 ? "#111111" : "#ffffff") : Kirigami.Theme.textColor
+                                    color: window.lightingMode ? (Qt.color(window.colors[parent.slot] || "#ffffff").hslLightness > 0.5 ? "#111111" : "#ffffff") : Kirigami.Theme.textColor
                                 }
                                 highlighted: selectedSlot === slot
                                 onClicked: window.lightingMode ? window.pickColor(slot) : window.selectSlot(slot)
@@ -319,7 +361,7 @@ Kirigami.ApplicationWindow {
                         }
                     }
                     Repeater {
-                        model: [[18, 16, 17], [21, 19, 20]]
+                        model: device.dials || []
                         ColumnLayout {
                             id: dial
                             visible: !window.lightingMode
@@ -330,7 +372,7 @@ Kirigami.ApplicationWindow {
                             RowLayout {
                                 enabled: available && !editor.busy
                                 Repeater {
-                                    model: dial.modelData
+                                    model: [dial.modelData.ccw, dial.modelData.press, dial.modelData.cw]
                                     QQC2.Button {
                                         required property int modelData
                                         required property int index
@@ -349,7 +391,7 @@ Kirigami.ApplicationWindow {
                         QQC2.ComboBox { id: copySource; Layout.fillWidth: true; model: targets; textRole: "name" }
                         QQC2.Button {
                             text: qsTr("Copy here")
-                            enabled: !editor.busy && targets.length > 0
+                            enabled: !editor.busy && targets.length > 0 && (window.lightingMode || keymapLength > 0)
                             onClicked: copyConfirm.open()
                         }
                     }
@@ -375,15 +417,22 @@ Kirigami.ApplicationWindow {
                     QQC2.Label { text: qsTr("Effect") }
                     QQC2.ComboBox {
                         Layout.fillWidth: true
-                        model: info.modes || []
-                        currentIndex: window.light.mode
-                        onActivated: function(index) { editor.setLight("mode", index); }
+                        model: modes
+                        textRole: "name"
+                        currentIndex: modes.findIndex(function(m) { return m.value === window.light.mode; })
+                        onActivated: function(index) { editor.setLight("mode", modes[index].value); }
                     }
-                    QQC2.Label { text: qsTr("Brightness") }
-                    LevelSlider { level: window.light.brightness; onCommitted: function(value) { editor.setLight("brightness", value); } }
-                    QQC2.Label { text: qsTr("Speed") }
-                    LevelSlider { level: window.light.speed; onCommitted: function(value) { editor.setLight("speed", value); } }
+                    QQC2.Label { visible: !!effect.brightness; text: qsTr("Brightness") }
+                    LevelSlider { visible: !!effect.brightness; level: window.light.brightness; onCommitted: function(value) { editor.setLight("brightness", value); } }
+                    QQC2.Label { visible: !!effect.speed; text: qsTr("Speed") }
+                    LevelSlider { visible: !!effect.speed; level: window.light.speed; onCommitted: function(value) { editor.setLight("speed", value); } }
                     RowLayout {
+                        visible: !!effect.direction
+                        QQC2.Label { text: qsTr("Direction") }
+                        QQC2.SpinBox { from: 0; to: 255; value: window.light.direction || 0; onValueModified: editor.setLight("direction", value) }
+                    }
+                    RowLayout {
+                        visible: !!effect.color
                         QQC2.CheckBox {
                             text: qsTr("Single colour")
                             checked: !!window.light.mono
@@ -408,7 +457,7 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: 260
                     Layout.fillHeight: true
                     enabled: available && !editor.busy
-                    Kirigami.Heading { text: selectedSlot < 12 ? qsTr("Key %1").arg(selectedSlot + 1) : qsTr("Dial target · slot %1").arg(selectedSlot + 1); level: 3 }
+                    Kirigami.Heading { text: qsTr("Slot %1").arg(selectedSlot + 1); level: 3 }
                     QQC2.Label { text: editor.labels[selectedSlot] || "–"; Layout.fillWidth: true; wrapMode: Text.Wrap }
                     QQC2.ComboBox {
                         Layout.fillWidth: true

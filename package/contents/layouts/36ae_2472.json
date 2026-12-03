@@ -1,0 +1,246 @@
+{
+  "id": "36ae_2472",
+  "name": "SDCX device 36ae:2472",
+  "tested": false,
+  "slots": 28,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.9,
+      "y": 1.35,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 2.04,
+      "y": 1.35,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 3.18,
+      "y": 1.35,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 4.32,
+      "y": 1.35,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "4"
+    },
+    {
+      "index": 4,
+      "x": 5.46,
+      "y": 1.35,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "5"
+    },
+    {
+      "index": 22,
+      "x": 6.9,
+      "y": 2,
+      "w": 1,
+      "h": 0.4,
+      "label": "23"
+    },
+    {
+      "index": 21,
+      "x": 8.1,
+      "y": 2.3,
+      "w": 1,
+      "h": 0.4,
+      "label": "22"
+    },
+    {
+      "index": 23,
+      "x": 8.1,
+      "y": 4,
+      "w": 1,
+      "h": 0.4,
+      "label": "24"
+    },
+    {
+      "index": 7,
+      "x": 0.9,
+      "y": 2.55,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 2.04,
+      "y": 2.55,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "9"
+    },
+    {
+      "index": 9,
+      "x": 3.18,
+      "y": 2.55,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "10"
+    },
+    {
+      "index": 10,
+      "x": 4.32,
+      "y": 2.55,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "11"
+    },
+    {
+      "index": 11,
+      "x": 5.46,
+      "y": 2.55,
+      "w": 0.8,
+      "h": 0.85,
+      "label": "12"
+    },
+    {
+      "index": 24,
+      "x": 9.3,
+      "y": 3.7,
+      "w": 1,
+      "h": 0.4,
+      "label": "25"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 25,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Stream",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UDWawe",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 6,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 7,
+      "name": "Metering",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 8,
+      "name": "Baby's Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "TrigSpread",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 10,
+      "name": "TrigSpreadReverse",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 11,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 12,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.6,
+    "height": 5
+  },
+  "image": "keyboard10n2.png"
+}

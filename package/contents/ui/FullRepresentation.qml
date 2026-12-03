@@ -37,7 +37,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
-            Kirigami.Heading { text: i18n("Keypad Profiles"); level: 2 }
+            Kirigami.Heading { text: full.info && full.info.connected && full.info.device ? full.info.device.name : i18n("No device"); level: 2 }
             QQC2.Label {
                 Layout.fillWidth: true
                 text: full.applet.statusLine() + (full.info && full.info.firmware ? " · " + i18n("firmware %1", full.info.firmware) : "")
@@ -103,6 +103,20 @@ ColumnLayout {
                     : (full.info.warning || "")
             }
 
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                visible: !!full.info && !!full.info.device
+                text: full.info && full.info.device && full.info.device.tested ? i18n("Hardware tested: HCY-K012") : i18n("Untested device: report problems on GitHub. Only HCY-K012 has been tested on hardware.")
+                wrapMode: Text.WordWrap
+                font: Kirigami.Theme.smallFont
+            }
+            QQC2.Label {
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                visible: !!full.info && !!full.info.device && !!(full.info.device.workMode || full.info.device.linkStatus || full.info.device.battery)
+                text: full.info && full.info.device ? i18n("Mode %1 · Link %2 · Battery %3%", full.info.device.workMode || 0, full.info.device.linkStatus || 0, full.info.device.battery || 0) : ""
+            }
             // ---------------------------------------------------------------- profiles
             Kirigami.Heading {
                 Layout.leftMargin: Kirigami.Units.largeSpacing

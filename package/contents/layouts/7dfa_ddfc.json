@@ -1,0 +1,95 @@
+{
+  "id": "7dfa_ddfc",
+  "name": "SDCX device 7dfa:ddfc",
+  "tested": false,
+  "slots": 4,
+  "keys": [
+    {
+      "index": 0,
+      "x": 1.35,
+      "y": 2.9,
+      "w": 2.1,
+      "h": 2.2,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 4.3,
+      "y": 2.9,
+      "w": 2.1,
+      "h": 2.2,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 7.26,
+      "y": 2.9,
+      "w": 2.1,
+      "h": 2.2,
+      "label": "3"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 3,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 10.6,
+    "height": 5
+  },
+  "image": "K3.png"
+}

@@ -1,0 +1,182 @@
+{
+  "id": "36ae_246d",
+  "name": "SDCX device 36ae:246d",
+  "tested": false,
+  "slots": 28,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.69,
+      "y": 0.86,
+      "w": 0.88,
+      "h": 1.02,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 2.05,
+      "y": 0.86,
+      "w": 0.88,
+      "h": 1.02,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 3.44,
+      "y": 0.86,
+      "w": 0.88,
+      "h": 1.02,
+      "label": "3"
+    },
+    {
+      "index": 5,
+      "x": 5,
+      "y": 2,
+      "w": 1.2,
+      "h": 0.4,
+      "label": "6"
+    },
+    {
+      "index": 4,
+      "x": 6.5,
+      "y": 2.35,
+      "w": 1.2,
+      "h": 0.4,
+      "label": "5"
+    },
+    {
+      "index": 6,
+      "x": 8,
+      "y": 2,
+      "w": 1.2,
+      "h": 0.4,
+      "label": "7"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 7,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Stream",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "UDWawe",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 6,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 7,
+      "name": "Metering",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 8,
+      "name": "Baby's Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "TrigSpread",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 10,
+      "name": "TrigSpreadReverse",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": true
+    },
+    {
+      "value": 11,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 12,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 9.5,
+    "height": 3
+  },
+  "image": "keyboard3n1.png"
+}

@@ -75,7 +75,8 @@ class SocketWorker(QObject):
                 if not maps.get("ok"):
                     reply = maps
                 else:
-                    reply["status"]["keymap"] = maps["status"].get("keymap")
+                    if reply["status"].get("device", {}).get("id") == maps["status"].get("device", {}).get("id"):
+                        reply["status"]["keymap"] = maps["status"].get("keymap")
         except (OSError, ValueError) as error:
             reply = {"ok": False, "error": "Cannot reach the keypad service: %s" % error}
         self.finished.emit((reply, read_map))
@@ -157,7 +158,15 @@ class Editor(QObject):
         self._busy = False
         self._polling = False
         if "status" in reply:
+            previous_device = self._state.get("device", {}).get("id")
             self._state = reply["status"]
+            device = self._state.get("device", {})
+            if previous_device and previous_device != device.get("id"):
+                self._target = {"profile": self._state.get("profile") or 0}
+                self._data = []
+                self.mapChanged.emit()
+                read_map = False
+                QTimer.singleShot(0, lambda: self.select(dict(self._target)))
         if not reply.get("ok"):
             self._error = reply.get("error", "Request failed")
         elif read_map:
@@ -240,7 +249,7 @@ class Editor(QObject):
     @Slot(int, str, str, result=bool)
     def hasExit(self, slot, kind, value):
         data = list(self._data)
-        if len(data) != service.KEYMAP_LEN:
+        if len(data) != 4 * self._state.get("device", {}).get("slots", 0):
             return True
         try:
             data[slot * 4:slot * 4 + 4] = service.encode_binding(kind, value)
@@ -292,7 +301,7 @@ class Editor(QObject):
 
     @Slot(int, str)
     def setColor(self, key, color):
-        fields = {"colors": [color] * 12} if key < 0 else {"key": key, "color": color}
+        fields = {"colors": [color] * self._state.get("device", {}).get("ledSlots", 0)} if key < 0 else {"key": key, "color": color}
         self.request(dict(self._target, op="set_keys", **fields))
 
     @Slot(str)

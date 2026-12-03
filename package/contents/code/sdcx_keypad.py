@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SDCX HCY-K012 keypad manager (USB 0816:2473).
+"""SDCX keypad manager, using vendor layouts (HCY-K012 hardware tested).
 
 One file, Python standard library only:
 
@@ -21,6 +21,7 @@ import colorsys
 import glob
 import json
 import os
+from pathlib import Path
 import re
 import select
 import selectors
@@ -30,13 +31,36 @@ import subprocess
 import sys
 import time
 
-VENDOR_ID, PRODUCT_ID = 0x0816, 0x2473
-HID_ID = "HID_ID=0003:%08X:%08X" % (VENDOR_ID, PRODUCT_ID)
-KEYS = 12                      # keys with LEDs (layout indices 0-11)
-RGB_LEN = KEYS * 3
-KEYMAP_LEN = 23 * 4            # 23 key slots (layout key_index_max 22) x type, code1-3
-MODES = ["Off", "Static", "Breath", "Trigger", "Spectrum", "User light"]
-SCHEMA = 1
+SCHEMA = 2
+LAYOUT_DIR = Path(__file__).resolve().parent.parent / "layouts"
+DEFAULT_DEVICE = "0816_2473"
+LAYOUT_INDEX = json.loads((LAYOUT_DIR / "index.json").read_text())
+
+
+class Device:
+    """Layout data and runtime capabilities for one USB product; layer 0 only."""
+    def __init__(self, identity=DEFAULT_DEVICE):
+        if identity not in LAYOUT_INDEX:
+            raise ValueError("No layout for device %r." % identity)
+        self.layout = json.loads((LAYOUT_DIR / (identity + ".json")).read_text())
+        self.id = identity
+        self.slots = self.layout["slots"]
+        self.led_slots = self.layout["ledSlots"]
+        self.keymap_len = 4 * self.slots
+        self.rgb_len = 3 * self.led_slots
+        self.modes = self.layout["modes"]
+        self.profile_count = 6
+        self.layer_count = 1
+        self.connection = {}
+
+    def status(self):
+        return dict(self.layout, profileCnt=self.profile_count, layerCnt=self.layer_count,
+                    layout=self.layout["keys"], **self.connection)
+
+    def decode_light(self, record):
+        result = decode_light(record)
+        result["modeName"] = next((m["name"] for m in self.modes if m["value"] == record[2]), "Mode %d" % record[2])
+        return result
 
 CMD_CONFIG, CMD_LIGHT_GET, CMD_LIGHT_SET = 5, 10, 11
 CMD_RGB_GET, CMD_RGB_SET, CMD_PROFILE_SET = 19, 20, 251
@@ -46,7 +70,6 @@ LIGHT_NOTIFY = 250             # unsolicited "AA FA" report: lighting changed on
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 SOCKET_PATH = os.path.join(RUNTIME_DIR, "sdcx-keypad.sock")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "sdcx-keypad")
-CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 DEFAULTS = {
     "version": SCHEMA,
     "allowed": [],             # zero-based profiles in the cycle; empty = all
@@ -65,7 +88,7 @@ DEFAULTS = {
     # app's keymap is written into the "app slot" profile and its lighting applied.
     "apps": [],
     "appsEnabled": True,
-    "appSlot": 5,              # zero-based profile used for app keymaps
+    "appSlot": None,           # None = last profile; otherwise zero-based
     "appDebounceMs": 700,      # window must keep focus this long before switching
     "lastProfile": None,       # last profile picked by the user (fallback)
     "keymaps": {},            # verified profile keymaps, never transient app maps
@@ -73,6 +96,38 @@ DEFAULTS = {
     "writesSince": "",
     "slotBackups": {},         # "5": keymap the slot profile had before app keymaps replaced it
 }
+GLOBAL_FIELDS = {"nextShortcut", "prevShortcut", "preferredDevice", "pollMs", "appsEnabled", "version"}
+DEFAULTS["preferredDevice"] = ""
+
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=1) + "\n")
+    temporary.replace(path)
+
+
+def migrate_config():
+    """Idempotent split; preserve legacy file, and never replace an existing v2 file."""
+    legacy = Path(CONFIG_DIR) / "config.json"
+    if not legacy.exists():
+        return
+    stored = json.loads(legacy.read_text())
+    if not isinstance(stored, dict) or stored.get("version", 1) != 1:
+        raise ValueError("Unsupported legacy settings schema")
+    backup = legacy.with_name("config.json.v1-backup")
+    if backup.exists():
+        raise ValueError("Legacy migration backup already exists; refusing to overwrite it")
+    settings = Path(CONFIG_DIR) / "settings.json"
+    device = Path(CONFIG_DIR) / "devices" / DEFAULT_DEVICE / "config.json"
+    if not device.exists():
+        write_json(device, {k: v for k, v in stored.items() if k not in GLOBAL_FIELDS})
+    if not settings.exists():
+        write_json(settings, dict({k: v for k, v in stored.items() if k in GLOBAL_FIELDS}, version=SCHEMA))
+    legacy.rename(backup)
+
+
 APP_FIELDS = ("name", "appId", "title", "process", "enabled")
 
 
@@ -82,19 +137,22 @@ class DeviceError(Exception):
 
 # --------------------------------------------------------------------------- device
 
-def find_node() -> str | None:
-    """hidraw node of the keypad's vendor-defined (usage page 0xFF00) interface."""
+def find_devices() -> list[dict]:
+    """Only known USB IDs on the vendor usage-page interface are eligible."""
+    result = []
     for path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
         try:
-            with open(path + "/device/uevent") as f:
-                uevent = f.read()
-            with open(path + "/device/report_descriptor", "rb") as f:
-                descriptor = f.read()
+            uevent = Path(path, "device/uevent").read_text()
+            descriptor = Path(path, "device/report_descriptor").read_bytes()
         except OSError:
             continue
-        if HID_ID in uevent.upper() and descriptor.startswith(b"\x06\x00\xff"):
-            return "/dev/" + os.path.basename(path)
-    return None
+        match = re.search(r"^HID_ID=0003:([0-9A-Fa-f]{8}):([0-9A-Fa-f]{8})$", uevent, re.M)
+        if not match or not descriptor.startswith(b"\x06\x00\xff"):
+            continue
+        identity = "%04x_%04x" % (int(match[1], 16), int(match[2], 16))
+        if identity in LAYOUT_INDEX:
+            result.append(dict(id=identity, node="/dev/" + os.path.basename(path), **LAYOUT_INDEX[identity]))
+    return result
 
 
 def holders(node: str) -> str:
@@ -119,7 +177,8 @@ class Keypad:
     """Request/response access to the vendor interface: 64-byte reports, request
     ``06 <cmd> ...``, reply ``AA <cmd> <len> ...``."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, device: Device | None = None):
+        self.device = device or Device()
         self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.notified = False
@@ -167,29 +226,64 @@ class Keypad:
 
     def config(self) -> dict:
         r = self.command(CMD_CONFIG)
+        if len(r) < 19:
+            raise DeviceError("Incomplete configuration reply.")
         count, profile = r[15], r[16]
-        if not 1 <= count <= 16 or profile >= count:
+        if not 1 <= count <= 16:
+            print("Invalid profile count %d; falling back to 6." % count, file=sys.stderr)
+            count = 6
+        if profile >= count:
             raise DeviceError("Invalid profile status from keypad (%d of %d)." % (profile, count))
-        return {"firmware": r[9] | r[10] << 8, "count": count, "profile": profile}
+        self.device.profile_count = count
+        self.device.layer_count = r[17]
+        self.device.connection = {key: r[offset] for key, offset in (("workMode", 11), ("linkStatus", 12), ("battery", 13)) if r[offset]}
+        info = {"firmware": r[9] | r[10] << 8, "count": count, "profile": profile,
+                "layerCnt": r[17]}
+        return info
 
     def light(self) -> list[int]:
-        return list(self.command(CMD_LIGHT_GET)[5:16])
+        if not self.device.modes:
+            return []
+        record = list(self.command(CMD_LIGHT_GET)[5:16])
+        if len(record) != 11:
+            raise DeviceError("Incomplete lighting reply.")
+        return record
 
     def set_light(self, record: list[int]) -> None:
+        if not self.device.modes:
+            raise ValueError("This device has no lighting modes.")
+        if not valid_bytes(record, 11) or record[2] not in [m["value"] for m in self.device.modes]:
+            raise ValueError("Invalid lighting record or unsupported mode.")
         self.writes["light"] += 1
         self.command(CMD_LIGHT_SET, 11, 0, 0, *record)
 
     def rgb(self) -> list[int]:
-        return list(self.command(CMD_RGB_GET, 58, 0, 0)[8:8 + RGB_LEN])
+        if not self.device.modes:
+            return []
+        data = []
+        for offset in range(0, self.device.rgb_len, 56):
+            reply = self.command(CMD_RGB_GET, 58, offset & 255, offset >> 8)
+            length = min(56, self.device.rgb_len - offset)
+            if len(reply) < 8 + length:
+                raise DeviceError("Incomplete key colour reply.")
+            data.extend(reply[8:8 + length])
+        return data
 
     def set_rgb(self, rgb: list[int]) -> None:
-        self.writes["rgb"] += 1
-        self.command(CMD_RGB_SET, RGB_LEN, 0, 0, 0, 0, 0, *rgb)
+        if not self.device.modes or not valid_bytes(rgb, self.device.rgb_len):
+            raise ValueError("Invalid key colours or device has no lighting.")
+        for offset in range(0, len(rgb), 56):
+            chunk = rgb[offset:offset + 56]
+            self.writes["rgb"] += 1
+            # The tested pad verifies bulk command 20; other layouts use the
+            # vendor's command 18 with length including its three metadata bytes.
+            tested = self.device.layout["tested"]
+            self.command(CMD_RGB_SET if tested else 18, len(chunk) if tested else len(chunk) + 3,
+                         offset & 255, offset >> 8, 0, 0, 0, *chunk)
         if self.rgb() == rgb:
             return
-        # Fall back to the vendor app's one-key-at-a-time write.
-        for key in range(KEYS):
-            offset = key * 3
+        # Preserve the verified pad's fallback to individual key writes.
+        for offset in range(0, len(rgb), 3):
             self.writes["rgb"] += 1
             self.command(CMD_RGB_SET, 3, offset & 255, offset >> 8, 0, 0, 0, *rgb[offset:offset + 3])
         if self.rgb() != rgb:
@@ -204,15 +298,15 @@ class Keypad:
     # extra layer this pad does not use. Only layer 0 is ever read or written.
     def keymap(self) -> list[int]:
         data: list[int] = []
-        for offset in (0, 56):
+        for offset in range(0, self.device.keymap_len, 56):
             r = self.command(CMD_KEYMAP_GET, 58, offset & 255, offset >> 8, 0, 0, reply=CMD_KEYMAP_GET - 1)
-            if len(r) < 64:
+            if len(r) < 8 + min(56, self.device.keymap_len - offset):
                 raise DeviceError("Incomplete keymap reply; cache not updated.")
             data += list(r[8:64])
-        return data[:KEYMAP_LEN]
+        return data[:self.device.keymap_len]
 
     def set_key(self, slot: int, binding: list[int]) -> None:
-        slot = clamp(slot, 0, 22)
+        slot = clamp(slot, 0, self.device.slots - 1)
         if not valid_bytes(binding, 4):
             raise ValueError("A binding must contain four bytes.")
         offset = slot * 4
@@ -220,13 +314,14 @@ class Keypad:
         self.command(0x10, 7, offset & 255, offset >> 8, 0, 0, 0, *binding)
 
     def set_keymap(self, data: list[int]) -> None:
-        if not valid_bytes(data, KEYMAP_LEN):
-            raise ValueError("A keymap must contain 92 bytes.")
-        # Same chunking as the vendor app's setKeyInfos: 56 bytes, then the rest.
+        if not valid_bytes(data, self.device.keymap_len):
+            raise ValueError("A keymap must contain %d bytes." % self.device.keymap_len)
+        if not data:
+            raise ValueError("The layout contains no addressable key slots.")
         self.writes["keymap"] += 1
-        self.command(CMD_KEYMAP_SET, 59, 0, 0, 0, 0, 0, *data[:56])
-        rest = data[56:KEYMAP_LEN]
-        self.command(CMD_KEYMAP_SET, len(rest) + 3, 56, 0, 0, 0, 0, *rest)
+        for offset in range(0, len(data), 56):
+            chunk = data[offset:offset + 56]
+            self.command(CMD_KEYMAP_SET, len(chunk) + 3, offset & 255, offset >> 8, 0, 0, 0, *chunk)
         if self.keymap() != data:
             raise DeviceError("Keymap did not verify after writing.")
 
@@ -259,8 +354,6 @@ MEDIA = {"Volume up": 233, "Volume down": 234, "Mute": 226, "Play/Pause": 205,
 MOUSE = {"Left": 1, "Right": 2, "Middle": 4, "Back": 8, "Forward": 16}
 SYSTEM = {"Power": 1, "Sleep": 2, "Wake": 4}
 PROFILE_SWITCH = [0x1f, 19, 0, 0]
-# Vendor 0816_2473.json: unused slots 12-15 and 22 must survive edits/copies.
-DIAL_SLOTS = [[18, 16, 17], [21, 19, 20]]  # counterclockwise, press, clockwise
 
 
 def shortcut_binding(sequence: str) -> list[int]:
@@ -346,14 +439,14 @@ def binding_label(data: list[int]) -> str:
 def decode_light(record: list[int]) -> dict:
     r, g, b = colorsys.hsv_to_rgb(record[8] / 255, record[9] / 255, record[10] / 255)
     return {
-        "mode": record[2], "modeName": MODES[record[2]] if record[2] < len(MODES) else "Mode %d" % record[2],
+        "mode": record[2], "modeName": "Mode %d" % record[2],
         "brightness": record[3], "speed": record[4], "direction": record[5], "mono": bool(record[6]),
         "color": "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255)),
     }
 
 
 def keys_hex(rgb: list[int]) -> list[str]:
-    return ["#%02x%02x%02x" % tuple(rgb[i:i + 3]) for i in range(0, RGB_LEN, 3)]
+    return ["#%02x%02x%02x" % tuple(rgb[i:i + 3]) for i in range(0, len(rgb), 3)]
 
 
 def parse_hex(color: str) -> list[int]:
@@ -471,10 +564,12 @@ def rule_matches(rule: dict, window: dict, names_cache: dict) -> bool:
 
 class Daemon:
     def __init__(self):
+        self.device = Device()
         self.config = self.load_config()
         self.pad: Keypad | None = None
         self.profile: int | None = None
         self.count: int = self.config["lastCount"]
+        self.device.profile_count = self.count
         self.firmware: int | None = None
         self.device_light: list[int] | None = None
         self.device_rgb: list[int] | None = None
@@ -500,25 +595,29 @@ class Daemon:
         self.running = True
 
     # config ------------------------------------------------------------------
-    @staticmethod
-    def load_config() -> dict:
+    def load_config(self, identity=None) -> dict:
         config = json.loads(json.dumps(DEFAULTS))
-        try:
-            with open(CONFIG_PATH) as f:
-                stored = json.load(f)
-            if isinstance(stored, dict):
-                config.update({k: v for k, v in stored.items() if k in DEFAULTS})
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError) as error:
-            print("Ignoring unreadable %s: %s" % (CONFIG_PATH, error), file=sys.stderr)
+        migrate_config()
+        settings_path = Path(CONFIG_DIR) / "settings.json"
+        settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+        if settings.get("version", SCHEMA) != SCHEMA:
+            raise ValueError("Unsupported global settings schema")
+        selected = identity or settings.get("preferredDevice") or DEFAULT_DEVICE
+        device = Device(selected if selected in LAYOUT_INDEX else DEFAULT_DEVICE)
+        path = Path(CONFIG_DIR) / "devices" / device.id / "config.json"
+        if path.exists():
+            stored = json.loads(path.read_text())
+            if not isinstance(stored, dict):
+                raise ValueError("Device configuration must be an object")
+            config.update({k: v for k, v in stored.items() if k in DEFAULTS and k not in GLOBAL_FIELDS})
+        config.update({k: v for k, v in settings.items() if k in GLOBAL_FIELDS})
         profiles = {}
         for key, record in (config.get("profiles") or {}).items():
             if str(key).isdigit() and isinstance(record, dict):
                 clean = {}
                 if valid_bytes(record.get("light"), 11):
                     clean["light"] = record["light"]
-                if valid_bytes(record.get("rgb"), RGB_LEN):
+                if valid_bytes(record.get("rgb"), device.rgb_len):
                     clean["rgb"] = record["rgb"]
                 if clean:
                     profiles[str(int(key))] = clean
@@ -532,28 +631,55 @@ class Daemon:
             clean["enabled"] = bool(rule.get("enabled", True))
             clean["default"] = bool(rule.get("default", False))
             clean["seenProcesses"] = [str(n) for n in rule.get("seenProcesses") or []][:8]
-            for key, length in (("keymap", KEYMAP_LEN), ("light", 11), ("rgb", RGB_LEN)):
+            for key, length in (("keymap", device.keymap_len), ("light", 11), ("rgb", device.rgb_len)):
                 if valid_bytes(rule.get(key), length):
                     clean[key] = rule[key]
             apps.append(clean)
         config["apps"] = apps
         maps = config.get("keymaps")
         config["keymaps"] = {str(k): v for k, v in (maps.items() if isinstance(maps, dict) else [])
-                             if str(k).isdigit() and 0 <= int(k) < 16 and valid_bytes(v, KEYMAP_LEN)}
+                             if str(k).isdigit() and 0 <= int(k) < 16 and valid_bytes(v, device.keymap_len)}
         writes = config.get("writes") if isinstance(config.get("writes"), dict) else {}
         config["writes"] = {k: int(writes.get(k, 0) or 0) for k in DEFAULTS["writes"]}
         backups = config.get("slotBackups") if isinstance(config.get("slotBackups"), dict) else {}
-        config["slotBackups"] = {str(k): v for k, v in backups.items() if str(k).isdigit() and valid_bytes(v, KEYMAP_LEN)}
+        config["slotBackups"] = {str(k): v for k, v in backups.items() if str(k).isdigit() and valid_bytes(v, device.keymap_len)}
+        config["lastCount"] = clamp(config["lastCount"], 1, 16)
         if not config.get("writesSince"):
             config["writesSince"] = time.strftime("%Y-%m-%d")
+        self.device = device
         return config
 
+    @property
+    def device_folder(self):
+        return Path(CONFIG_DIR) / "devices" / self.device.id
+
     def save_config(self) -> None:
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        temp = CONFIG_PATH + ".tmp"
-        with open(temp, "w") as f:
-            json.dump(self.config, f, indent=1)
-        os.replace(temp, CONFIG_PATH)
+        write_json(Path(CONFIG_DIR) / "settings.json", {k: v for k, v in self.config.items() if k in GLOBAL_FIELDS})
+        write_json(self.device_folder / "config.json", {k: v for k, v in self.config.items() if k not in GLOBAL_FIELDS})
+
+    def devices(self):
+        connected = find_devices()
+        known = {p.name for p in (Path(CONFIG_DIR) / "devices").glob("*") if p.is_dir() and p.name in LAYOUT_INDEX}
+        known.update(d["id"] for d in connected)
+        return [dict(id=identity, **LAYOUT_INDEX[identity], connected=any(d["id"] == identity for d in connected),
+                     active=self.pad is not None and self.device.id == identity)
+                for identity in sorted(known)]
+
+    def use_device(self, identity):
+        if identity not in LAYOUT_INDEX:
+            raise ValueError("No layout for device %r." % identity)
+        if not any(d["id"] == identity for d in find_devices()):
+            raise ValueError("Device %s is not connected." % identity)
+        self.disconnect()
+        self.suspended_key = None
+        self.config["preferredDevice"] = identity
+        self.save_config()
+        if self.paused:
+            self.config = self.load_config(identity)
+            self.count = self.config["lastCount"]
+            self.device.profile_count = self.count
+        else:
+            self.connect()
 
     def record(self, profile: int, create: bool = False) -> dict | None:
         records = self.config["profiles"]
@@ -568,16 +694,16 @@ class Daemon:
 
     @property
     def slot(self) -> int:
-        return min(int(self.config["appSlot"]), self.count - 1)
+        return self.count - 1 if self.config["appSlot"] is None else min(int(self.config["appSlot"]), self.count - 1)
 
     @property
     def apps_active(self) -> bool:
         return bool(self.config["appsEnabled"]) and any(r.get("enabled", True) for r in self.config["apps"])
 
     def allowed(self) -> list[int]:
-        everything = [p for p in range(self.count) if not (self.apps_active and p == self.slot)]
+        everything = [p for p in range(self.count) if not (self.apps_active and self.count > 1 and p == self.slot)]
         chosen = [p for p in self.config["allowed"] if p in everything]
-        return chosen or everything
+        return chosen or everything or [0]
 
     def find_app(self, rule_id) -> dict:
         for rule in self.config["apps"]:
@@ -603,17 +729,26 @@ class Daemon:
             self.save_config()
 
     def disconnect(self, message: str = "") -> None:
-        if self.pad:
-            for key, value in self.pad.writes.items():
+        pad, self.pad = self.pad, None
+        if pad:
+            for key, value in pad.writes.items():
                 self.config["writes"][key] += value
-            self.pad.close()
-        self.pad = None
+                pad.writes[key] = 0
+            pad.close()
         self.profile = None
         self.app = None
         self.slot_keymap = None
         self.pending = None
+        self.device_light = self.device_rgb = None
+        self.refresh_times = []
+        self.foreign = self.warning = ""
+        self.suspended_key = None
+        self.firmware = None
+        self.device.connection = {}
         if message:
             self.error = message
+        if pad:
+            self.save_config()
 
     def require_pad(self) -> Keypad:
         if self.paused:
@@ -623,12 +758,19 @@ class Daemon:
         return self.pad
 
     def connect(self) -> None:
-        node = find_node()
-        if not node:
+        devices = find_devices()
+        preferred = self.config.get("preferredDevice")
+        found = next((d for d in devices if d["id"] == preferred), devices[0] if devices else None)
+        if not found:
             self.error = "Keypad not connected."
             return
+        node = found["node"]
+        if found["id"] != self.device.id:
+            self.save_config()
+            self.config = self.load_config(found["id"])
+            self.count = self.config["lastCount"]
         try:
-            self.pad = Keypad(node)
+            self.pad = Keypad(node, self.device)
             info = self.pad.config()
         except (OSError, DeviceError) as error:
             self.disconnect("Cannot open %s: %s" % (node, error))
@@ -640,6 +782,16 @@ class Daemon:
             self.disconnect("Cannot read lighting: %s" % error)
             return
         self.config["lastCount"] = self.count
+        self.device.profile_count = self.count
+        folder = self.device_folder
+        metadata_path = folder / "device.json"
+        metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        metadata.update(name=self.device.layout["name"], layout=self.device.id,
+                        firstSeen=metadata.get("firstSeen", now), lastSeen=now, profileCnt=self.count)
+        write_json(metadata_path, metadata)
+        (folder / "backups").mkdir(exist_ok=True)
+        self.save_config()
         self.error = ""
         self.event = "Connected (%s)." % node
         self.profile = None
@@ -831,8 +983,18 @@ class Daemon:
         return self.app["name"] if self.app else "profile %d" % ((self.profile or 0) + 1)
 
     # lighting ----------------------------------------------------------------
+    def merge_rgb(self, current, saved):
+        """Only named LED slots can be changed; keep gaps from the live pad."""
+        result = list(current)
+        for key in self.device.layout["keys"]:
+            offset = 3 * key["index"]
+            result[offset:offset + 3] = saved[offset:offset + 3]
+        return result
+
     def apply(self) -> bool:
         pad = self.require_pad()
+        if not self.device.modes:
+            return False
         record = self.context_record()
         if not record or not ("light" in record or "rgb" in record):
             return False
@@ -842,10 +1004,12 @@ class Daemon:
             # it receives a lighting-settings write, so send that afterwards whenever
             # the colours changed, even if the settings themselves are identical.
             colours_written = False
+            wanted_rgb = self.device_rgb
             if "rgb" in record:
                 self.device_rgb = pad.rgb()
-                if self.device_rgb != record["rgb"]:
-                    pad.set_rgb(record["rgb"])
+                wanted_rgb = self.merge_rgb(self.device_rgb, record["rgb"])
+                if self.device_rgb != wanted_rgb:
+                    pad.set_rgb(wanted_rgb)
                     self.device_rgb = pad.rgb()
                     colours_written = True
             self.device_light = pad.light()
@@ -853,7 +1017,7 @@ class Daemon:
             if self.device_light != wanted or colours_written:
                 pad.set_light(wanted)
                 self.device_light = pad.light()
-            if self.device_light == record.get("light", self.device_light) and self.device_rgb == record.get("rgb", self.device_rgb):
+            if self.device_light == record.get("light", self.device_light) and self.device_rgb == wanted_rgb:
                 break
         else:
             raise DeviceError("The keypad did not keep %s's lighting (is another program using it?)." % self.context_name())
@@ -866,10 +1030,11 @@ class Daemon:
         pad only redraws on a lighting write, and its profile indicator leaves key 1
         dark."""
         pad = self.require_pad()
-        if self.profile is None:
+        if self.profile is None or not self.device.modes:
             return
         record = (self.context_record() or {}) if self.config["autoApply"] else {}
-        rgb = record.get("rgb") or pad.rgb()
+        current = pad.rgb()
+        rgb = self.merge_rgb(current, record["rgb"]) if "rgb" in record else current
         light = record.get("light") or pad.light()
         self.ignore_notify_until = time.monotonic() + 1.5
         pad.set_rgb(rgb)
@@ -886,6 +1051,8 @@ class Daemon:
         self.device_light, self.device_rgb = pad.light(), pad.rgb()
         if pad.config()["profile"] != profile:
             raise DeviceError("The profile changed while reading; try again.")
+        if not self.device.modes:
+            raise ValueError("This device has no lighting modes.")
         record = self.context_record(create=True)
         record["light"], record["rgb"] = list(self.device_light), list(self.device_rgb)
         self.save_config()
@@ -908,9 +1075,11 @@ class Daemon:
 
     def fill_record(self, record: dict) -> dict:
         """Start an unsaved record from the keypad's current lighting."""
+        if not self.device.modes:
+            return record
         if "light" not in record or "rgb" not in record:
             record.setdefault("light", list(self.device_light or (self.pad.light() if self.pad and not self.paused else [1, 0, 0, 4, 2, 0, 0, 0, 0, 0, 255])))
-            record.setdefault("rgb", list(self.device_rgb or (self.pad.rgb() if self.pad and not self.paused else [255] * RGB_LEN)))
+            record.setdefault("rgb", list(self.device_rgb or (self.pad.rgb() if self.pad and not self.paused else [255] * self.device.rgb_len)))
         return record
 
     # keymaps -----------------------------------------------------------------
@@ -975,12 +1144,12 @@ class Daemon:
         return data
 
     def key_set(self, request: dict) -> None:
-        slot = clamp(request["slot"], 0, 22)
+        slot = clamp(request["slot"], 0, self.device.slots - 1)
         binding = request["binding"]
         validate_binding(binding)
         if request.get("app"):
             rule = self.find_app(request["app"])
-            if not valid_bytes(rule.get("keymap"), KEYMAP_LEN):
+            if not valid_bytes(rule.get("keymap"), self.device.keymap_len):
                 raise ValueError("Copy a keymap to this app first.")
             data = list(rule["keymap"])
             data[slot * 4:slot * 4 + 4] = binding
@@ -1001,8 +1170,8 @@ class Daemon:
         self.event = "Saved key %d." % (slot + 1)
 
     def replace_keymap(self, target: dict, data: list[int]) -> None:
-        if not valid_bytes(data, KEYMAP_LEN):
-            raise ValueError("A keymap must contain 92 bytes.")
+        if not valid_bytes(data, self.device.keymap_len):
+            raise ValueError("A keymap must contain %d bytes." % self.device.keymap_len)
         if target.get("app"):
             rule = self.find_app(target["app"])
             if rule is self.app:
@@ -1035,7 +1204,7 @@ class Daemon:
         self.collect_writes(force=True)
 
     def export_keymaps(self) -> dict:
-        return {"format": "sdcx-keymaps", "version": 1,
+        return {"format": "sdcx-keymaps", "version": 1, "device": self.device.id,
                 "profiles": dict(self.config["keymaps"], **self.config["slotBackups"]),
                 "apps": [dict(r) for r in self.config["apps"]]}
 
@@ -1043,11 +1212,14 @@ class Daemon:
         # Validate the entire document before any hardware or config mutation.
         if not isinstance(document, dict) or document.get("format") != "sdcx-keymaps" or document.get("version") != 1:
             raise ValueError("Not a supported SDCX keymap backup.")
+        # Version-1 backups without an id were exclusively for the tested pad.
+        if document.get("device", DEFAULT_DEVICE) != self.device.id:
+            raise ValueError("Backup belongs to a different device (%s); slot layouts differ." % document.get("device", DEFAULT_DEVICE))
         profiles, apps = document.get("profiles"), document.get("apps")
         if not isinstance(profiles, dict) or not isinstance(apps, list):
             raise ValueError("Backup needs profiles and apps.")
         for key, data in profiles.items():
-            if not str(key).isdigit() or str(int(key)) != key or not 0 <= int(key) < self.count or not valid_bytes(data, KEYMAP_LEN):
+            if not str(key).isdigit() or str(int(key)) != key or not 0 <= int(key) < self.count or not valid_bytes(data, self.device.keymap_len):
                 raise ValueError("Invalid profile keymap in backup: %s." % key)
             if key in self.config["slotBackups"]:
                 raise ValueError("Restore the app slot before importing profile %d." % (int(key) + 1))
@@ -1070,9 +1242,11 @@ class Daemon:
                     re.compile(rule["title"])
                 except re.error as error:
                     raise ValueError("Invalid title pattern: %s" % error)
-            for field, length in (("keymap", KEYMAP_LEN), ("light", 11), ("rgb", RGB_LEN)):
+            for field, length in (("keymap", self.device.keymap_len), ("light", 11), ("rgb", self.device.rgb_len)):
                 if field in rule and not valid_bytes(rule[field], length):
                     raise ValueError("Invalid app %s." % field)
+            if "light" in rule and rule["light"][2] not in [m["value"] for m in self.device.modes]:
+                raise ValueError("Backup lighting mode is not listed by this device layout.")
         if profiles:
             self.editable_pad()
         for key, data in profiles.items():
@@ -1111,7 +1285,7 @@ class Daemon:
                 "slot": self.apps_active and index == self.slot,
                 "hasLight": "light" in record, "hasKeys": "rgb" in record,
                 "hasKeymap": str(index) in self.config["keymaps"] or str(index) in self.config["slotBackups"],
-                "light": decode_light(record["light"]) if "light" in record else None,
+                "light": self.device.decode_light(record["light"]) if "light" in record else None,
                 "keys": keys_hex(record["rgb"]) if "rgb" in record else None,
             })
         return {
@@ -1123,17 +1297,20 @@ class Daemon:
             "followPad": self.config["followPad"],
             "nextShortcut": self.config["nextShortcut"], "prevShortcut": self.config["prevShortcut"],
             "device": {
-                "light": decode_light(self.device_light) if self.device_light else None,
+                **self.device.status(),
+                "settingsFolder": str(self.device_folder),
+                "light": self.device.decode_light(self.device_light) if self.device_light else None,
                 "keys": keys_hex(self.device_rgb) if self.device_rgb else None,
             },
             "profiles": profiles,
-            "modes": MODES,
+            "modes": self.device.modes,
+            "devices": self.devices(),
             "apps": [{
                 "id": r["id"], "name": r["name"], "icon": r.get("icon", ""), "appId": r.get("appId", ""),
                 "title": r.get("title", ""), "process": r.get("process", ""), "enabled": r.get("enabled", True),
                 "seenTitle": r.get("seenTitle", ""), "seenProcesses": r.get("seenProcesses", []),
                 "hasKeymap": "keymap" in r, "hasLight": "light" in r, "hasKeys": "rgb" in r,
-                "light": decode_light(r["light"]) if "light" in r else None,
+                "light": self.device.decode_light(r["light"]) if "light" in r else None,
                 "keys": keys_hex(r["rgb"]) if "rgb" in r else None,
                 "active": r is self.app, "default": bool(r.get("default")),
             } for r in self.config["apps"]],
@@ -1155,7 +1332,11 @@ class Daemon:
         if profile is not None:
             profile = clamp(profile, 0, max(self.count - 1, 0))
 
-        if op == "status":
+        if op == "devices":
+            pass
+        elif op == "use":
+            self.use_device(request["id"])
+        elif op == "status":
             pass
         elif op == "keymap_get":
             data = self.keymap_get(request)
@@ -1202,7 +1383,7 @@ class Daemon:
                 pad.set_profile(target)
                 self.on_profile(pad.config()["profile"], current)
         elif op == "set_allowed":
-            chosen = sorted({clamp(p, 0, 15) for p in request.get("profiles") or []})
+            chosen = sorted({clamp(p, 0, self.count - 1) for p in request.get("profiles") or []})
             self.config["allowed"] = chosen
             self.save_config()
             if self.pad and not self.paused and self.profile is not None and self.profile not in self.allowed():
@@ -1214,6 +1395,8 @@ class Daemon:
             light, rgb = pad.light(), pad.rgb()
             if pad.config()["profile"] != actual:
                 raise DeviceError("Profile changed while reading lighting; try again.")
+            if not self.device.modes:
+                raise ValueError("This device has no lighting modes.")
             record.update(light=list(light), rgb=list(rgb))
             self.save_config()
         elif op == "lighting_copy":
@@ -1229,14 +1412,21 @@ class Daemon:
             if active and self.pad and not self.paused:
                 self.apply()
         elif op == "set_light":
+            if not self.device.modes:
+                raise ValueError("This device has no lighting modes.")
             record, active = self.target(request)
-            light = list(self.fill_record(record)["light"])
+            light = list(self.fill_record(dict(record))["light"])
             if "mode" in request:
-                light[2] = clamp(request["mode"], 0, len(MODES) - 1)
+                mode = int(request["mode"])
+                if mode not in [m["value"] for m in self.device.modes]:
+                    raise ValueError("Lighting mode is not listed by this device layout.")
+                light[2] = mode
             if "brightness" in request:
                 light[3] = clamp(request["brightness"], 0, 4)
             if "speed" in request:
                 light[4] = clamp(request["speed"], 0, 4)
+            if "direction" in request:
+                light[5] = clamp(request["direction"], 0, 255)
             if "mono" in request:
                 light[6] = 1 if request["mono"] else 0
             if "color" in request:
@@ -1245,21 +1435,32 @@ class Daemon:
             light[0] = light[0] or 1
             if light[2] == 0:
                 light[6] = 0
+            self.fill_record(record)
             record["light"] = light
             self.save_config()
             if active and self.pad and not self.paused:
                 self.apply()
         elif op == "set_keys":
+            if not self.device.modes:
+                raise ValueError("This device has no lighting modes.")
             record, active = self.target(request)
-            rgb = list(self.fill_record(record)["rgb"])
+            rgb = list(self.fill_record(dict(record))["rgb"])
+            if "all" in request:
+                request["colors"] = [request["all"]] * self.device.led_slots
             if "colors" in request:
                 colors = request["colors"]
-                if len(colors) != KEYS:
-                    raise ValueError("Give exactly %d key colours." % KEYS)
-                rgb = [b for c in colors for b in parse_hex(c)]
+                if len(colors) != self.device.led_slots:
+                    raise ValueError("Give exactly %d key colours." % self.device.led_slots)
+                parsed = [parse_hex(c) for c in colors]
+                for key in self.device.layout["keys"]:
+                    index = key["index"]
+                    rgb[3 * index:3 * index + 3] = parsed[index]
             else:
-                key = clamp(request["key"], 0, KEYS - 1)
+                key = clamp(request["key"], 0, self.device.led_slots - 1)
+                if key not in {k["index"] for k in self.device.layout["keys"]}:
+                    raise ValueError("LED slot is not named by this layout.")
                 rgb[key * 3:key * 3 + 3] = parse_hex(request["color"])
+            self.fill_record(record)
             record["rgb"] = rgb
             self.save_config()
             if active and self.pad and not self.paused:
@@ -1631,7 +1832,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the daemon status as JSON")
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("daemon", help="run the background service")
-    sub.add_parser("status")
+    for command in ("status", "devices"):
+        p = sub.add_parser(command)
+        p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    p = sub.add_parser("use", help="select a connected device by vvvv_pppp")
+    p.add_argument("id")
     p = sub.add_parser("profile", help="switch to profile N (1-based)")
     p.add_argument("number", type=int)
     sub.add_parser("next")
@@ -1643,17 +1848,18 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("light", help="edit a profile's or app's lighting")
     p.add_argument("--profile", type=int, help="1-based; default: active")
     p.add_argument("--app", help="app rule id")
-    p.add_argument("--mode", type=int, help="0 Off, 1 Static, 2 Breath, 3 Trigger, 4 Spectrum, 5 User light")
+    p.add_argument("--mode", type=int, help="mode value from status.device.modes")
     p.add_argument("--brightness", type=int)
     p.add_argument("--speed", type=int)
+    p.add_argument("--direction", type=int)
     p.add_argument("--mono", type=int, choices=(0, 1))
     p.add_argument("--color")
     p = sub.add_parser("keys", help="set key colours: --all #RRGGBB, or --key N --color #RRGGBB")
     p.add_argument("--profile", type=int)
     p.add_argument("--app")
     p.add_argument("--all")
-    p.add_argument("--colors", help="12 comma-separated #RRGGBB values")
-    p.add_argument("--key", type=int, help="1-12")
+    p.add_argument("--colors", help="one comma-separated #RRGGBB value per LED slot")
+    p.add_argument("--key", type=int, help="1-based LED slot")
     p.add_argument("--color")
     p = sub.add_parser("apply")
     p.add_argument("--profile", type=int)
@@ -1688,7 +1894,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("shortcut", help="set the KDE shortcut for next/prev, e.g. 'Ctrl+Alt+Shift+F12' ('' clears)")
     p.add_argument("action", choices=("next", "prev"))
     p.add_argument("sequence")
-    p = sub.add_parser("key", help="edit one binding (slot 1-23)")
+    p = sub.add_parser("key", help="edit one binding (1-based slot)")
     p.add_argument("--profile", type=int)
     p.add_argument("--app")
     p.add_argument("--slot", type=int, required=True)
@@ -1742,6 +1948,10 @@ def main(argv: list[str] | None = None) -> int:
         cmd = "status"
     if cmd == "status":
         request = {"op": "set_option", "options": shortcut_update} if shortcut_update else {"op": "status"}
+    elif cmd == "devices":
+        request = {"op": "devices"}
+    elif cmd == "use":
+        request = {"op": "use", "id": args.id}
     elif cmd == "default":
         request = {"op": "app_activate_default"}
     elif cmd == "profile":
@@ -1754,13 +1964,13 @@ def main(argv: list[str] | None = None) -> int:
         request = {"op": "capture"}
     elif cmd == "light":
         request = with_profile({"op": "set_light"})
-        for name in ("mode", "brightness", "speed", "mono", "color"):
+        for name in ("mode", "brightness", "speed", "direction", "mono", "color"):
             if getattr(args, name) is not None:
                 request[name] = getattr(args, name)
     elif cmd == "keys":
         request = with_profile({"op": "set_keys"})
         if args.all:
-            request["colors"] = [args.all] * KEYS
+            request["all"] = args.all
         elif args.colors:
             request["colors"] = args.colors.split(",")
         elif args.key and args.color:
@@ -1856,6 +2066,9 @@ def main(argv: list[str] | None = None) -> int:
         if not reply.get("ok"):
             status["requestError"] = reply.get("error", "")
         print(json.dumps(status))
+    elif cmd == "devices":
+        for device in status.get("devices", []):
+            print("%s  %s  %s%s" % (device["id"], device["name"], "connected" if device["connected"] else "known", " (active)" if device["active"] else ""))
     else:
         print(human(status))
     if not reply.get("ok"):

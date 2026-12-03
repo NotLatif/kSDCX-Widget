@@ -1,0 +1,436 @@
+{
+  "id": "36ae_1433",
+  "name": "W817",
+  "tested": false,
+  "slots": 125,
+  "keys": [
+    {
+      "index": 0,
+      "x": 2.28,
+      "y": 0,
+      "w": 1.7,
+      "h": 1,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 2.28,
+      "y": 1.2,
+      "w": 1.7,
+      "h": 1,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 5.15,
+      "y": 1.05,
+      "w": 1,
+      "h": 1,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 7.1,
+      "y": 1.05,
+      "w": 1,
+      "h": 1,
+      "label": "4"
+    },
+    {
+      "index": 4,
+      "x": 9,
+      "y": 1.05,
+      "w": 1,
+      "h": 1,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 10.9,
+      "y": 1.05,
+      "w": 1,
+      "h": 1,
+      "label": "6"
+    },
+    {
+      "index": 17,
+      "x": 0.1,
+      "y": 2.5,
+      "w": 1.7,
+      "h": 1,
+      "label": "18"
+    },
+    {
+      "index": 18,
+      "x": 3,
+      "y": 2.5,
+      "w": 1.7,
+      "h": 1,
+      "label": "19"
+    },
+    {
+      "index": 19,
+      "x": 5,
+      "y": 2.5,
+      "w": 1.7,
+      "h": 1,
+      "label": "20"
+    },
+    {
+      "index": 20,
+      "x": 7.25,
+      "y": 2.5,
+      "w": 1,
+      "h": 1,
+      "label": "21"
+    },
+    {
+      "index": 21,
+      "x": 8.8,
+      "y": 2.5,
+      "w": 1,
+      "h": 1,
+      "label": "22"
+    },
+    {
+      "index": 115,
+      "x": 12.2,
+      "y": 2.5,
+      "w": 1,
+      "h": 1,
+      "label": "116"
+    },
+    {
+      "index": 113,
+      "x": 13.5,
+      "y": 1.5,
+      "w": 1,
+      "h": 1,
+      "label": "114"
+    },
+    {
+      "index": 114,
+      "x": 13.5,
+      "y": 3.5,
+      "w": 1,
+      "h": 1,
+      "label": "115"
+    },
+    {
+      "index": 22,
+      "x": 13.35,
+      "y": 2.5,
+      "w": 1.3,
+      "h": 1,
+      "label": "23"
+    },
+    {
+      "index": 116,
+      "x": 14.8,
+      "y": 2.5,
+      "w": 1,
+      "h": 1,
+      "label": "117"
+    },
+    {
+      "index": 117,
+      "x": 0.1,
+      "y": 4,
+      "w": 1.7,
+      "h": 1,
+      "label": "118"
+    },
+    {
+      "index": 118,
+      "x": 3,
+      "y": 4,
+      "w": 1.7,
+      "h": 1,
+      "label": "119"
+    },
+    {
+      "index": 35,
+      "x": 5,
+      "y": 4.1,
+      "w": 1.8,
+      "h": 1,
+      "label": "36"
+    },
+    {
+      "index": 36,
+      "x": 7.65,
+      "y": 4.1,
+      "w": 1,
+      "h": 1,
+      "label": "37"
+    },
+    {
+      "index": 37,
+      "x": 9.2,
+      "y": 4.1,
+      "w": 1,
+      "h": 1,
+      "label": "38"
+    },
+    {
+      "index": 38,
+      "x": 10.7,
+      "y": 3.5,
+      "w": 1.3,
+      "h": 1,
+      "label": "39"
+    },
+    {
+      "index": 51,
+      "x": 0.1,
+      "y": 5.5,
+      "w": 1.6,
+      "h": 1,
+      "label": "52"
+    },
+    {
+      "index": 52,
+      "x": 3,
+      "y": 5.5,
+      "w": 1.7,
+      "h": 1,
+      "label": "53"
+    },
+    {
+      "index": 53,
+      "x": 5,
+      "y": 5.6,
+      "w": 1.3,
+      "h": 1,
+      "label": "54"
+    },
+    {
+      "index": 54,
+      "x": 7,
+      "y": 5.6,
+      "w": 1.3,
+      "h": 1,
+      "label": "55"
+    },
+    {
+      "index": 55,
+      "x": 10.25,
+      "y": 5.6,
+      "w": 1.3,
+      "h": 1,
+      "label": "56"
+    },
+    {
+      "index": 56,
+      "x": 13.55,
+      "y": 5.2,
+      "w": 1,
+      "h": 1,
+      "label": "57"
+    },
+    {
+      "index": 57,
+      "x": 16.4,
+      "y": 5.2,
+      "w": 1,
+      "h": 1,
+      "label": "58"
+    },
+    {
+      "index": 111,
+      "x": 16.1,
+      "y": 1.5,
+      "w": 1.6,
+      "h": 1,
+      "label": "112"
+    },
+    {
+      "index": 112,
+      "x": 16.1,
+      "y": 3.5,
+      "w": 1.6,
+      "h": 1,
+      "label": "113"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 119,
+  "modes": [
+    {
+      "value": 19,
+      "name": "LightOff",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "光之审判",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "常亮",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "随波逐流",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 5,
+      "name": "彩云纷飞",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 6,
+      "name": "峰回路转",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 7,
+      "name": "泛起涟漪",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 8,
+      "name": "踏雪无痕",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "奔逸绝尘",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 10,
+      "name": "百花争艳",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 11,
+      "name": "繁星点点",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 12,
+      "name": "流星赶月",
+      "brightness": true,
+      "speed": true,
+      "direction": true,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 13,
+      "name": "大鹏展翅",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 14,
+      "name": "数码时代",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 15,
+      "name": "厚积薄发",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 16,
+      "name": "左右逢源",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 17,
+      "name": "众志成城",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 18,
+      "name": "速度激情",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 18.6,
+    "height": 6.4
+  },
+  "image": "W817.png"
+}

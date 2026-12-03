@@ -1,0 +1,288 @@
+{
+  "id": "36ae_1440",
+  "name": "HL_KB84",
+  "tested": false,
+  "slots": 18,
+  "keys": [
+    {
+      "index": 0,
+      "x": 6,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 7,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 8,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "label": "3"
+    },
+    {
+      "index": 4,
+      "x": 6,
+      "y": 1,
+      "w": 1,
+      "h": 1,
+      "label": "5"
+    },
+    {
+      "index": 5,
+      "x": 7,
+      "y": 1,
+      "w": 1,
+      "h": 1,
+      "label": "6"
+    },
+    {
+      "index": 6,
+      "x": 8,
+      "y": 1,
+      "w": 1,
+      "h": 1,
+      "label": "7"
+    },
+    {
+      "index": 7,
+      "x": 9,
+      "y": 1,
+      "w": 1,
+      "h": 1,
+      "label": "8"
+    },
+    {
+      "index": 8,
+      "x": 6,
+      "y": 2,
+      "w": 1,
+      "h": 1,
+      "label": "9"
+    },
+    {
+      "index": 9,
+      "x": 7,
+      "y": 2,
+      "w": 1,
+      "h": 1,
+      "label": "10"
+    },
+    {
+      "index": 10,
+      "x": 8,
+      "y": 2,
+      "w": 1,
+      "h": 1,
+      "label": "11"
+    },
+    {
+      "index": 11,
+      "x": 9,
+      "y": 2,
+      "w": 1,
+      "h": 1,
+      "label": "12"
+    },
+    {
+      "index": 12,
+      "x": 6,
+      "y": 3,
+      "w": 1,
+      "h": 1,
+      "label": "13"
+    },
+    {
+      "index": 13,
+      "x": 7,
+      "y": 3,
+      "w": 1,
+      "h": 1,
+      "label": "14"
+    },
+    {
+      "index": 14,
+      "x": 8,
+      "y": 3,
+      "w": 1,
+      "h": 1,
+      "label": "15"
+    },
+    {
+      "index": 15,
+      "x": 9,
+      "y": 3,
+      "w": 1,
+      "h": 2,
+      "label": "16"
+    },
+    {
+      "index": 16,
+      "x": 6,
+      "y": 4,
+      "w": 2,
+      "h": 1,
+      "label": "17"
+    },
+    {
+      "index": 17,
+      "x": 8,
+      "y": 4,
+      "w": 1,
+      "h": 1,
+      "label": "18"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 18,
+  "modes": [
+    {
+      "value": 16,
+      "name": "LightOff",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 3,
+      "name": "Swing",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "ColorLoop",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 5,
+      "name": "TrigSpreadReverse",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 6,
+      "name": "TrigSpread",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 7,
+      "name": "TrigSingle",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 8,
+      "name": "Cross",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "Metering",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 10,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 11,
+      "name": "Bloom",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 12,
+      "name": "Tide",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 13,
+      "name": "Baby's Breath",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 14,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 16,
+    "height": 5
+  },
+  "image": ""
+}

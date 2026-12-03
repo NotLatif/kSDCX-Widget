@@ -2,6 +2,13 @@
 # Install or upgrade the widget, the background service and the `sdcx-keypad` command.
 set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+install_udev=false
+if [[ "${1:-}" == --install-udev && $# == 1 ]]; then
+    install_udev=true
+elif [[ $# != 0 ]]; then
+    echo "Usage: $0 [--install-udev]" >&2
+    exit 2
+fi
 id=org.kde.plasma.sdcxkeypad
 for tool in kpackagetool6 python3 systemctl kstart; do
     command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 1; }
@@ -47,3 +54,11 @@ systemctl --user restart sdcx-keypad.service
 echo "Installed. Service: $(systemctl --user is-active sdcx-keypad.service). Command: sdcx-keypad"
 echo "Right-click your panel → Add Widgets → Keypad Profiles."
 echo "If upgrading an existing widget, log out and back in (or restart plasmashell) to reload its QML."
+
+if $install_udev; then
+    sudo install -m 0644 "$project_dir/udev/70-sdcx-keypad.rules" /etc/udev/rules.d/70-sdcx-keypad.rules
+    sudo udevadm control --reload-rules
+    echo "USB access rules installed. Unplug and reconnect the device."
+else
+    echo "If USB access is denied, optionally install udev/70-sdcx-keypad.rules; see README."
+fi

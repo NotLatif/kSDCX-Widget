@@ -1,0 +1,160 @@
+{
+  "id": "36ae_06f6",
+  "name": "SDCX device 36ae:06f6",
+  "tested": false,
+  "slots": 40,
+  "keys": [
+    {
+      "index": 0,
+      "x": 0.25,
+      "y": 1.2,
+      "w": 0.8,
+      "h": 0.8,
+      "label": "1"
+    },
+    {
+      "index": 1,
+      "x": 1.5,
+      "y": 1.2,
+      "w": 0.8,
+      "h": 0.8,
+      "label": "2"
+    },
+    {
+      "index": 2,
+      "x": 2.75,
+      "y": 1.2,
+      "w": 0.8,
+      "h": 0.8,
+      "label": "3"
+    },
+    {
+      "index": 3,
+      "x": 0.25,
+      "y": 2.2,
+      "w": 3.3,
+      "h": 0.8,
+      "label": "4"
+    },
+    {
+      "index": 6,
+      "x": 0,
+      "y": 0.3,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "7"
+    },
+    {
+      "index": 4,
+      "x": 0.6,
+      "y": 0,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "5"
+    },
+    {
+      "index": 7,
+      "x": 1.2,
+      "y": 0.3,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "8"
+    },
+    {
+      "index": 9,
+      "x": 2.2,
+      "y": 0.3,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "10"
+    },
+    {
+      "index": 5,
+      "x": 2.8,
+      "y": 0,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "6"
+    },
+    {
+      "index": 8,
+      "x": 3.4,
+      "y": 0.3,
+      "w": 0.6,
+      "h": 0.6,
+      "label": "9"
+    }
+  ],
+  "dials": [],
+  "ledSlots": 10,
+  "modes": [
+    {
+      "value": 0,
+      "name": "Light Off",
+      "brightness": false,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": false
+    },
+    {
+      "value": 1,
+      "name": "Static",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 2,
+      "name": "Breath",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 4,
+      "name": "Spectrum",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 9,
+      "name": "Rain",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 13,
+      "name": "Single",
+      "brightness": true,
+      "speed": true,
+      "direction": false,
+      "color": true,
+      "palette": true
+    },
+    {
+      "value": 16,
+      "name": "UserLight",
+      "brightness": true,
+      "speed": false,
+      "direction": false,
+      "color": false,
+      "palette": true
+    }
+  ],
+  "size": {
+    "width": 4,
+    "height": 3
+  },
+  "image": ""
+}

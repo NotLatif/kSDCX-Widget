@@ -1,5 +1,7 @@
 """Protocol and service checks using an in-memory pad; never opens hidraw."""
 import copy
+import json
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -10,20 +12,26 @@ import sdcx_keypad as s
 
 
 class Pad:
-    def __init__(self):
+    def __init__(self, device=None, count=6):
+        self.device = device or s.Device()
+        self.count = count
+        self.notified = False
         self.path = '/dev/fake-sdcx'
         self.foreign_at = 0
         self.writes = dict.fromkeys(s.DEFAULTS['writes'], 0)
         self.profile = 0
-        self.maps = [[0x13, 0, 0, 0] * 23 for _ in range(6)]
+        self.maps = [[0x13, 0, 0, 0] * self.device.slots for _ in range(count)]
         self.lighting = [1, 0, 1, 4, 2, 0, 0, 0, 0, 0, 255]
-        self.colours = [255] * 36
+        self.colours = [255] * self.device.rgb_len
         self.log = []
         self.reject = False
         self.ignore_switch = False
 
     def config(self):
-        return {'profile': self.profile}
+        return {'profile': self.profile, 'firmware': 106, 'count': self.count}
+
+    def close(self):
+        pass
 
     def keymap(self):
         self.log.append(('read', self.profile))
@@ -82,6 +90,7 @@ class Keymaps(unittest.TestCase):
 
     def test_packet_and_counter(self):
         pad = object.__new__(s.Keypad)
+        pad.device = s.Device()
         pad.writes = {'key': 0}
         packets = []
         pad.command = lambda *args: packets.append(args)
@@ -271,6 +280,280 @@ class Keymaps(unittest.TestCase):
         for invalid in ([True, 0, 0, 0], [15, 255, 0, 0], [90, 160, 0, 0]):
             with self.assertRaises(ValueError):
                 s.validate_binding(invalid)
+
+
+class ProtocolPad(s.Keypad):
+    """Emulate wire replies, including final partial chunks, without hidraw."""
+    def __init__(self, device):
+        self.device = device
+        self.writes = dict.fromkeys(s.DEFAULTS['writes'], 0)
+        self.data = [n % 256 for n in range(device.keymap_len)]
+        self.colours = [n % 256 for n in range(device.rgb_len)]
+        self.packets = []
+
+    def command(self, *packet, reply=None):
+        self.packets.append((packet, reply))
+        command = packet[0]
+        if command in (8, 19):
+            offset = packet[2] | packet[3] << 8
+            source = self.data if command == 8 else self.colours
+            return bytes([0xAA, reply or command] + [0] * 6 + source[offset:offset + 56])
+        if command in (9, 18, 20, 16):
+            offset = packet[2] | packet[3] << 8
+            destination = self.data if command in (9, 16) else self.colours
+            destination[offset:offset + len(packet[7:])] = packet[7:]
+        return bytes(64)
+
+
+class MultiDevice(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.config_path = patch.object(s, 'CONFIG_DIR', self.folder.name)
+        self.config_path.start()
+        self.addCleanup(self.config_path.stop)
+        self.found = patch.object(s, 'find_devices', return_value=[])
+        self.found.start()
+        self.addCleanup(self.found.stop)
+        self.holders = patch.object(s, 'holders', return_value='')
+        self.holders.start()
+        self.addCleanup(self.holders.stop)
+
+    def test_tested_pad_layout_pin(self):
+        device = s.Device()
+        self.assertEqual((device.slots, device.led_slots, len(device.modes)), (23, 12, 6))
+        self.assertEqual([[d[k] for k in ('ccw', 'press', 'cw')] for d in device.layout['dials']],
+                         [[18, 16, 17], [21, 19, 20]])
+        self.assertTrue(device.layout['tested'])
+        self.assertEqual(len(device.layout['keys']), 12)
+
+    def test_protocol_and_preservation_for_every_layout(self):
+        for identity in s.LAYOUT_INDEX:
+            with self.subTest(device=identity):
+                device = s.Device(identity)
+                pad = ProtocolPad(device)
+                original = list(pad.data)
+                self.assertEqual(pad.keymap(), original)
+                self.assertEqual([p[0][2] | p[0][3] << 8 for p in pad.packets],
+                                 list(range(0, device.keymap_len, 56)))
+                self.assertTrue(all(p[0][4:] == (0, 0) and p[1] == 7 for p in pad.packets))
+                pad.packets.clear()
+                changed = list(original)
+                for key in device.layout['keys'][:1]:
+                    slot = key['index']
+                    pad.set_key(slot, s.PROFILE_SWITCH)
+                    changed[slot * 4:slot * 4 + 4] = s.PROFILE_SWITCH
+                self.assertEqual(pad.keymap(), changed)
+                for dial in device.layout['dials']:
+                    self.assertEqual([dial['ccw'], dial['cw']], [dial['press'] + 2, dial['press'] + 1])
+                    self.assertFalse(set(dial.values()) & {k['index'] for k in device.layout['keys']})
+                    self.assertLess(max(dial.values()), device.slots)
+                # Whole-map writes retain every unknown slot that was read.
+                pad.packets.clear()
+                if not device.slots:
+                    with self.assertRaisesRegex(ValueError, "no addressable"):
+                        pad.set_keymap([])
+                    continue
+                pad.set_keymap(changed)
+                self.assertEqual(pad.data, changed)
+                writes = [p for p, _ in pad.packets if p[0] == 9]
+                self.assertEqual(len(writes), (device.keymap_len + 55) // 56)
+                for packet in writes:
+                    self.assertLessEqual(len(packet), 63)
+                    self.assertEqual(packet[1], len(packet[7:]) + 3)
+                    self.assertEqual(packet[4:7], (0, 0, 0))
+                if device.modes:
+                    self.assertEqual(pad.rgb(), pad.colours)
+                    rgb = list(reversed(pad.colours))
+                    pad.packets.clear()
+                    pad.set_rgb(rgb)
+                    self.assertEqual(pad.colours, rgb)
+                    writes = [p for p, _ in pad.packets if p[0] in (18, 20)]
+                    self.assertEqual(len(writes), (device.rgb_len + 55) // 56)
+                    for n, packet in enumerate(writes):
+                        self.assertEqual(packet[2] | packet[3] << 8, 56 * n)
+                        self.assertLessEqual(len(packet), 63)
+                        self.assertEqual(packet[0], 20 if device.layout['tested'] else 18)
+                else:
+                    pad.packets.clear()
+                    self.assertEqual(pad.light(), [])
+                    self.assertEqual(pad.rgb(), [])
+                    self.assertEqual(pad.packets, [])
+                    with self.assertRaises(ValueError):
+                        pad.set_rgb([])
+
+    def test_migration_split_is_lossless_and_idempotent(self):
+        root = Path(self.folder.name)
+        old = copy.deepcopy(s.DEFAULTS)
+        old.update(version=1, appSlot=5, pollMs=450, nextShortcut='Ctrl+F1')
+        old['keymaps']['2'] = list(range(92))
+        old['profiles']['2'] = {'rgb': [3] * 36}
+        old['apps'] = [{'id': 'old', 'keymap': list(range(92))}]
+        raw = json.dumps(old)
+        (root / 'config.json').write_text(raw)
+        daemon = s.Daemon()
+        settings = json.loads((root / 'settings.json').read_text())
+        device = json.loads((root / 'devices/0816_2473/config.json').read_text())
+        self.assertEqual(settings['version'], 2)
+        self.assertEqual(settings['pollMs'], 450)
+        self.assertNotIn('profiles', settings)
+        self.assertNotIn('nextShortcut', device)
+        self.assertEqual(device['keymaps'], old['keymaps'])
+        self.assertEqual(device['apps'], old['apps'])
+        self.assertEqual((root / 'config.json.v1-backup').read_text(), raw)
+        self.assertFalse((root / 'config.json').exists())
+        self.assertEqual(daemon.config['profiles'], old['profiles'])
+        s.migrate_config()
+        self.assertEqual((root / 'config.json.v1-backup').read_text(), raw)
+
+    def test_device_switch_settings_and_write_counters_stay_isolated(self):
+        other = next(i for i in s.LAYOUT_INDEX if i != s.DEFAULT_DEVICE and s.Device(i).slots > 0)
+        daemon = s.Daemon()
+        daemon.config.update(autoApply=False, indicatorBase=1.2)
+        daemon.config['writes']['key'] = 7
+        daemon.save_config()
+        connected = [{'id': i, 'node': '/dev/fake-' + i} for i in (s.DEFAULT_DEVICE, other)]
+        def make_pad(path, device):
+            return Pad(device, count=3 if device.id == other else 6)
+        with patch.object(s, 'find_devices', return_value=connected), patch.object(s, 'Keypad', side_effect=make_pad):
+            daemon.use_device(other)
+            self.assertEqual(daemon.device.id, other)
+            self.assertEqual(daemon.slot, 2)
+            self.assertEqual(daemon.count, 3)
+            self.assertEqual(daemon.config['writes']['key'], 0)
+            self.assertEqual(daemon.config['indicatorBase'], 0.6)
+            daemon.config.update(autoApply=False, indicatorBase=0.9)
+            daemon.config['writes']['key'] = 19
+            daemon.use_device(s.DEFAULT_DEVICE)
+            self.assertEqual(daemon.config['writes']['key'], 7)
+            self.assertEqual(daemon.config['indicatorBase'], 1.2)
+            daemon.use_device(other)
+            self.assertEqual(daemon.config['writes']['key'], 19)
+            self.assertEqual(daemon.config['indicatorBase'], 0.9)
+            metadata = json.loads((daemon.device_folder / 'device.json').read_text())
+            self.assertEqual(metadata['profileCnt'], 3)
+            self.assertTrue((daemon.device_folder / 'backups').is_dir())
+            daemon.disconnect()
+            self.assertFalse(daemon.status()['connected'])
+            self.assertIsNone(daemon.status()['device']['light'])
+            self.assertEqual(json.loads((Path(self.folder.name) / 'settings.json').read_text())['preferredDevice'], other)
+
+    def test_cross_device_import_rejected_before_mutation(self):
+        daemon = s.Daemon()
+        document = daemon.export_keymaps()
+        other = next(i for i in s.LAYOUT_INDEX if i != s.DEFAULT_DEVICE)
+        document['device'] = other
+        before = copy.deepcopy(daemon.config)
+        with self.assertRaisesRegex(ValueError, 'different device'):
+            daemon.import_keymaps(document)
+        self.assertEqual(before, daemon.config)
+        document['device'] = s.DEFAULT_DEVICE
+        daemon.config = daemon.load_config(other)
+        with self.assertRaisesRegex(ValueError, 'different device'):
+            daemon.import_keymaps(document)
+        del document['device']
+        with self.assertRaisesRegex(ValueError, 'different device'):
+            daemon.import_keymaps(document)
+
+    def test_invalid_mode_and_colour_counts_are_rejected(self):
+        daemon = s.Daemon()
+        daemon.config['apps'] = [{'id': 'app', 'name': 'App'}]
+        with self.assertRaisesRegex(ValueError, 'not listed'):
+            daemon.handle({'op': 'set_light', 'app': 'app', 'mode': 99})
+        with self.assertRaises(ValueError):
+            daemon.handle({'op': 'set_keys', 'app': 'app', 'colors': ['#ffffff'] * 11})
+        with self.assertRaises(ValueError):
+            daemon.handle({'op': 'set_keys', 'app': 'app', 'key': 12, 'color': '#ffffff'})
+        daemon.device = s.Device('342d_e451')
+        with self.assertRaisesRegex(ValueError, 'no lighting'):
+            daemon.handle({'op': 'set_light', 'app': 'app', 'mode': 0})
+
+    def test_sparse_mode_values_and_live_rgb_gaps(self):
+        daemon = s.Daemon()
+        daemon.device = s.Device('0461_4001')
+        daemon.pad = Pad(daemon.device)
+        daemon.profile = 0
+        daemon.config['autoApply'] = True
+        # Gaps remain from hardware even when an offline record has defaults.
+        original = list(daemon.pad.colours)
+        named = {k['index'] for k in daemon.device.layout['keys']}
+        daemon.config['profiles']['0'] = {'rgb': [0] * daemon.device.rgb_len}
+        daemon.apply()
+        for index in range(daemon.device.led_slots):
+            self.assertEqual(daemon.pad.colours[3 * index:3 * index + 3], [0] * 3 if index in named else original[3 * index:3 * index + 3])
+        daemon.refresh_leds()
+        self.assertEqual(daemon.pad.colours[3:6], original[3:6])
+        daemon.pad = None
+        daemon.config['apps'] = [{'id': 'app', 'name': 'App'}]
+        daemon.device = s.Device('0461_4003')
+        daemon.device_light = daemon.device_rgb = None
+        daemon.handle({'op': 'set_light', 'app': 'app', 'mode': 13})
+        self.assertEqual(daemon.config['apps'][0]['light'][2], 13)
+        with self.assertRaisesRegex(ValueError, 'not listed'):
+            daemon.handle({'op': 'set_light', 'app': 'app', 'mode': 9})
+
+    def test_unreadable_device_config_cannot_relabel_previous_settings(self):
+        daemon = s.Daemon()
+        daemon.config['keymaps']['0'] = list(range(92))
+        daemon.save_config()
+        previous = copy.deepcopy(daemon.config)
+        folder = Path(self.folder.name) / 'devices/0461_4001'
+        folder.mkdir(parents=True)
+        (folder / 'config.json').write_text('{broken')
+        with self.assertRaises(ValueError):
+            daemon.load_config('0461_4001')
+        self.assertEqual(daemon.device.id, s.DEFAULT_DEVICE)
+        self.assertEqual(daemon.config, previous)
+
+    def test_selecting_device_while_paused_does_not_open_hardware(self):
+        daemon = s.Daemon()
+        daemon.manual_pause = True
+        other = '0461_4001'
+        with patch.object(s, 'find_devices', return_value=[{'id': other, 'node': '/dev/fake'}]), patch.object(s, 'Keypad') as opened:
+            daemon.use_device(other)
+            opened.assert_not_called()
+        self.assertEqual(daemon.device.id, other)
+        self.assertEqual(daemon.config['preferredDevice'], other)
+        self.assertIsNone(daemon.pad)
+        self.assertTrue(daemon.paused)
+
+    def test_cli_device_commands_and_all_colours_use_runtime_capabilities(self):
+        from contextlib import redirect_stdout
+        import io
+        daemon = s.Daemon()
+        with patch.object(s, 'call', return_value={'ok': True, 'status': daemon.status()}) as request, redirect_stdout(io.StringIO()):
+            self.assertEqual(s.main(['status', '--json']), 0)
+            self.assertEqual(s.main(['devices', '--json']), 0)
+            request.assert_called_with({'op': 'devices'})
+            self.assertEqual(s.main(['use', '0461_4001']), 0)
+            request.assert_called_with({'op': 'use', 'id': '0461_4001'})
+            self.assertEqual(s.main(['keys', '--all', '#123456']), 0)
+            request.assert_called_with({'op': 'set_keys', 'all': '#123456'})
+
+    def test_config_count_fallback_and_layer_count(self):
+        pad = ProtocolPad(s.Device())
+        reply = bytearray(64)
+        reply[9:11] = (106, 0)
+        reply[15:19] = (0, 2, 4, 1)
+        pad.command = lambda *args: reply
+        with patch('sys.stderr') as errors:
+            self.assertEqual(pad.config()['count'], 6)
+            self.assertTrue(errors.write.called)
+        self.assertEqual(pad.device.layer_count, 4)
+        reply[15] = 9
+        self.assertEqual(pad.config()['count'], 9)
+        self.assertEqual(pad.device.profile_count, 9)
+
+    def test_detection_filters_unknown_ids_and_non_vendor_interfaces(self):
+        self.found.stop()
+        nodes = ['/sys/class/hidraw/hidraw%d' % n for n in range(3)]
+        def read_text(path):
+            return 'HID_ID=0003:00000816:00002473' if 'hidraw2' not in str(path) else 'HID_ID=0003:0000FFFF:0000EEEE'
+        def read_bytes(path):
+            return bytes.fromhex('0600ff') if 'hidraw1' not in str(path) else bytes.fromhex('050109')
+        with patch.object(s.glob, 'glob', return_value=nodes), patch.object(Path, 'read_text', read_text), patch.object(Path, 'read_bytes', read_bytes):
+            self.assertEqual(s.find_devices(), [{'id': s.DEFAULT_DEVICE, 'node': '/dev/hidraw0', **s.LAYOUT_INDEX[s.DEFAULT_DEVICE]}])
+
 
 
 if __name__ == '__main__':
