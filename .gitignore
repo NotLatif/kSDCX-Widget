@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 dist/
+
+# Local link to a saved copy of the vendor web configurator (not published)
+sdcx-offline

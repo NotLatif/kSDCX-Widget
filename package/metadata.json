@@ -7,7 +7,9 @@
         "Version": "1.0.0",
         "License": "MIT",
         "Authors": [{"Name": "Keypad Profiles contributors"}],
-        "Category": "System Information"
+        "Category": "System Information",
+        "Website": "https://github.com/NotLatif/kSDCX-Widget",
+        "BugReportUrl": "https://github.com/NotLatif/kSDCX-Widget/issues"
     },
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0"

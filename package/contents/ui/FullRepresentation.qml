@@ -108,7 +108,9 @@ ColumnLayout {
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 visible: !!full.info && !!full.info.device
-                text: full.info && full.info.device && full.info.device.tested ? i18n("Hardware tested: HCY-K012") : i18n("Untested device: report problems on GitHub. Only HCY-K012 has been tested on hardware.")
+                text: full.info && full.info.device && full.info.device.tested ? i18n("Hardware tested: HCY-K012") : i18n("Untested device: <a href=\"https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md\">report problems on GitHub</a>. Only HCY-K012 has been tested on hardware.")
+                textFormat: Text.StyledText
+                onLinkActivated: link => Qt.openUrlExternally(link)
                 wrapMode: Text.WordWrap
                 font: Kirigami.Theme.smallFont
             }

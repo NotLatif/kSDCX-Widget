@@ -191,7 +191,9 @@ Kirigami.ApplicationWindow {
                 visible: !!device.id
                 wrapMode: Text.WordWrap
                 font: Kirigami.Theme.smallFont
-                text: device.tested ? qsTr("Hardware tested: HCY-K012") : qsTr("Untested device: report problems on GitHub. Only HCY-K012 has been tested on hardware.")
+                text: device.tested ? qsTr("Hardware tested: HCY-K012") : qsTr("Untested device: <a href=\"https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md\">report problems on GitHub</a>. Only HCY-K012 has been tested on hardware.")
+                textFormat: Text.StyledText
+                onLinkActivated: link => Qt.openUrlExternally(link)
             }
             QQC2.Label { visible: editor.message.length > 0; text: editor.message }
             RowLayout {

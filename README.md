@@ -27,6 +27,15 @@ configurator. It adds profile management, lighting and a native key editor:
   export/import JSON backups. Existing macro references and unknown bindings are
   preserved; macro editing is deferred.
 
+> **Use at your own risk.** This is an unofficial hobby project, not affiliated
+> with or endorsed by SDCX, Koolertron or any device maker. It talks to your
+> device with the same configuration commands as the vendor's web configurator,
+> but **only the HCY-K012 (`0816:2473`) has been tested on real hardware**. Every
+> other device is supported only on paper. It comes with no warranty, and the
+> authors aren't liable for anything that happens to your device, your settings
+> or your computer (see [License](#license)). If something doesn't work, please
+> [open an issue](https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md).
+
 The service uses Python 3's standard library. The separate editor requires
 PySide6 and Kirigami; a crash there does not affect plasmashell. The firmware is
 not modified. Only configuration commands are used, never bootloader, firmware
@@ -216,8 +225,8 @@ macro definitions. Profile lighting and per-device options remain in that device
 ## Limits
 
 - Close other programs using the pad before editing. The editor refuses keymap
-  writes when another holder is detected. The service no longer starts or manages
-  the vendor website. The `sdcx-offline` link remains an untouched protocol archive.
+  writes when another holder is detected. The service doesn't start or manage the
+  vendor website.
 - Everything depends on the service running in your session. On another computer,
   or before you log in, the pad behaves as stock: one shared lighting setup, and
   the profile key cycles through all profiles.
@@ -254,8 +263,8 @@ macro definitions. Profile lighting and per-device options remain in that device
   Socket: `$XDG_RUNTIME_DIR/sdcx-keypad.sock`. Settings paths are below.
 - `package/contents/ui/`: widget QML. `systemd/`: service unit. `scripts/`: install,
   uninstall and `.plasmoid` packaging.
-- `sdcx-offline`: link to the web configurator project
-  (`/home/latif/Development/Websites/SDCX_OFFLINE/sdcx-offline`), which links back here.
+- `package/contents/layouts/`: generated device layouts. `tools/`: the layout
+  extractor. `udev/`: optional access rules.
 
 ### Settings and migration
 
@@ -275,8 +284,12 @@ folder. All paths respect `XDG_CONFIG_HOME`.
 
 ### Regenerating layouts
 
+The vendor's web configurator is **not** part of this repository, and you don't
+need it to use the widget. To regenerate the layouts you need your own saved copy
+of it (the folder containing `_next/static/chunks/`):
+
 ```bash
-python3 -I tools/extract_layouts.py /path/to/sdcx-offline
+python3 -I tools/extract_layouts.py /path/to/saved-configurator
 ```
 
 The extractor reads inert JSON modules and English strings from the vendor bundle
@@ -284,12 +297,13 @@ without executing JavaScript. It writes the trimmed layouts, device index and
 udev rules in this repository; it never changes the source archive or accesses
 hardware. Parse failures are reported and skipped. The current JS string decoder
 also handles `36ae_fea3`, which the initial survey could not parse.
-Generated layout data comes from the vendor; redistribution terms remain a
-question to resolve before public publication.
+The generated files keep only what the widget needs: key positions, slot
+numbers, dial groups, profile and lighting-mode names. No vendor code, images or
+firmware are included.
 
-The GitHub device issue template is in `.github/ISSUE_TEMPLATE/device.md`.
-The untested-device notice has no issue link yet because this project does not
-have a GitHub repository.
+Device problems: [open an issue](https://github.com/NotLatif/kSDCX-Widget/issues/new?template=device.md)
+(template in `.github/ISSUE_TEMPLATE/device.md`). The widget's and editor's
+untested-device notice links there.
 
 ### Protocol notes (measured on firmware v106)
 
@@ -329,3 +343,18 @@ The vendor source confirms the slot mapping, four-byte encodings and `10` packet
 but physical phase-0 verification remains: on a spare profile, back up its map,
 change one key, check the key/dial output and readback, then restore it. Flash
 persistence of `10` writes is still unknown. See `docs/keymap-editor-plan.md`.
+
+## License
+
+[MIT](LICENSE). In plain words:
+
+- You can use, copy, change, fork and share this project, including in your own
+  projects, free or paid. Keep the copyright and license notice in copies.
+- It's provided **as is, with no warranty of any kind**. The authors aren't
+  liable for any damage or loss, including to your device, its settings or
+  firmware, or your computer. You use it at your own risk.
+- Only the HCY-K012 has been tested. Support for other devices is best effort.
+
+SDCX, Koolertron and other product names belong to their owners. This project
+isn't affiliated with them. It doesn't include the vendor's configurator,
+firmware or images.
